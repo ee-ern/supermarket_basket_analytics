@@ -1,0 +1,18 @@
+# Supermarket Basket Data Management and AI-Ready Analytics System Configuration
+paths:
+  raw_data: "data/raw/Supermarket_dataset_PAI.csv"
+  processed_data: "data/processed/cleaned_basket_data.csv"
+  database: "data/processed/supermarket_baskets.db"
+  charts_dir: "outputs/charts"
+  exports_dir: "outputs/exports"
+  log_file: "outputs/logs/activity.log"
+
+cleaning:
+  date_format: "%d-%m-%Y"
+  # Pending inspection: repeated (Member_number, Date, itemDescription) rows may
+  # represent duplicate entries or multiple purchases. Inspect before setting policy.
+  duplicate_policy: "undecided"
+
+analytics:
+  top_k: 10
+  min_cooccurrence_count: 2
