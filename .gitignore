@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environment
+.venv/
+
+# Editor / OS
+.DS_Store
+
+# Generated at runtime (keep the folders via .gitkeep)
+outputs/logs/*.log
+outputs/logs/*.log.*

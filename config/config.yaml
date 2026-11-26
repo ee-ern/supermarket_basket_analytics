@@ -1,18 +1,35 @@
 # Supermarket Basket Data Management and AI-Ready Analytics System Configuration
+# All paths are relative to the project root.
+
 paths:
   raw_data: "data/raw/Supermarket_dataset_PAI.csv"
   processed_data: "data/processed/cleaned_basket_data.csv"
   database: "data/processed/supermarket_baskets.db"
+  schema: "config/schema.sql"
   charts_dir: "outputs/charts"
   exports_dir: "outputs/exports"
   log_file: "outputs/logs/activity.log"
 
+dataset:
+  required_columns: ["Member_number", "Date", "itemDescription"]
+
 cleaning:
   date_format: "%d-%m-%Y"
-  # Pending inspection: repeated (Member_number, Date, itemDescription) rows may
-  # represent duplicate entries or multiple purchases. Inspect before setting policy.
-  duplicate_policy: "undecided"
+  # Repeated (Member_number, Date, itemDescription) rows (759 in the raw data)
+  # may be duplicate entries OR genuine multiple purchases. The dataset cannot
+  # tell these apart, so the default keeps the information by collapsing them
+  # into one row with a quantity count.
+  #   aggregate_quantity -> one row per member-date-item, plus a quantity column
+  #   drop               -> keep the first occurrence only
+  #   keep               -> leave the repeated rows untouched
+  duplicate_policy: "aggregate_quantity"
 
 analytics:
   top_k: 10
   min_cooccurrence_count: 2
+
+logging:
+  level: "INFO"           # DEBUG, INFO, WARNING, ERROR, CRITICAL
+  console_level: "WARNING"
+  max_bytes: 1048576      # rotate the log file after 1 MB
+  backup_count: 3
