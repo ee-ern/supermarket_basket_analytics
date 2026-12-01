@@ -5,7 +5,10 @@ from __future__ import annotations
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from src.core.config_manager import ConfigManager
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -53,7 +56,7 @@ class ActivityLogger:
         self.logger.addHandler(console_handler)
 
     @classmethod
-    def from_config(cls, config: "ConfigManager") -> "ActivityLogger":  # noqa: F821
+    def from_config(cls, config: ConfigManager) -> ActivityLogger:
         return cls(
             log_file=config.path("log_file"),
             level=config.get("logging", "level"),
