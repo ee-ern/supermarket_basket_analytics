@@ -11,6 +11,9 @@ if __package__ in (None, ""):
 
 from src.core.activity_logger import ActivityLogger  # noqa: E402
 from src.core.config_manager import ConfigError, ConfigManager  # noqa: E402
+from src.core.exceptions import BasketAppError  # noqa: E402
+from src.data.data_cleaner import DataCleaner  # noqa: E402
+from src.data.data_loader import DataLoader  # noqa: E402
 
 
 def main() -> int:
@@ -24,17 +27,29 @@ def main() -> int:
     logger = ActivityLogger.from_config(config)
     logger.log_action("app_start", config=str(config.config_path))
 
-    print(f"Project ready at: {config.project_root}")
-    dataset_path = config.path("raw_data")
-    if not dataset_path.is_file():
-        logger.error(f"Dataset not found at {dataset_path}")
-        print("WARNING: Dataset not found!")
+    try:
+        raw = DataLoader.from_config(config).load()
+        result = DataCleaner.from_config(config).clean(raw)
+    except BasketAppError as exc:
+        logger.error(str(exc))
+        print(f"ERROR: {exc}")
         return 1
 
-    logger.info(f"Dataset located at {dataset_path}")
-    print("Dataset successfully located!")
-    print(f"Duplicate policy: {config.duplicate_policy}")
-    print(f"Activity log: {config.path('log_file')}")
+    # Save the cleaned dataset and the item-name mapping as evidence.
+    cleaned_path = config.path("processed_data")
+    result.data.to_csv(cleaned_path, index=False, date_format="%Y-%m-%d")
+    mapping_path = config.path("exports_dir") / "item_name_mapping.csv"
+    result.report.name_mapping_frame().to_csv(mapping_path, index=False)
+    logger.log_action("clean_dataset", rows=len(result.data), output=str(cleaned_path))
+
+    print("Cleaning report")
+    print("-" * 62)
+    for line in result.report.summary_lines():
+        print(line)
+    print("-" * 62)
+    print(f"Cleaned data:      {cleaned_path}")
+    print(f"Name mapping:      {mapping_path}")
+    print(f"Activity log:      {config.path('log_file')}")
     logger.log_action("app_exit")
     return 0
 

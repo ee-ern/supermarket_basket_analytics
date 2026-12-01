@@ -31,6 +31,12 @@ design evolved).
   and item-pair analysis counts presence, not repetition.
 - **Consequences / limitations:** The interpretation "repeat = quantity"
   is an assumption that cannot be verified from this data.
+- **Result on the real data (2026-12-01):** 38,765 rows → 38,006 rows;
+  total quantity stays 38,765, so no purchase is lost. Quantities: 37,274
+  rows ×1, 706 ×2, 25 ×3, 1 ×4. **205 baskets now hold a single distinct
+  item** (all their rows were repeats of one item); every raw basket had at
+  least 2 rows, so this is a direct effect of the policy. Under `keep`
+  these baskets would look like 2-item baskets and inflate basket sizes.
 
 ## D2 — Layered project structure
 
@@ -67,6 +73,42 @@ design evolved).
   (OOP, SQL, algorithms).
 - **Consequences / limitations:** Less visual for non-technical staff;
   charts are saved as PNG files rather than shown interactively.
+
+## D5 — Item name standardisation rule
+
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** Item names have inconsistent case (`Instant food
+  products`, `UHT-milk`) and stray spaces (`cream cheese `,
+  `roll products `).
+- **Options:** (1) leave names as-is; (2) trim + lower-case + collapse
+  inner spaces; (3) also merge synonyms with a manual mapping table
+  (e.g. `rolls/buns` vs `roll products`).
+- **Decision:** Option 2, applied *before* duplicate detection.
+- **Why:** Fixes every formatting inconsistency without guessing meaning.
+  Option 3 would need domain knowledge the dataset does not provide:
+  `rolls/buns` and `roll products` may be different product groups.
+- **Result on the real data:** 823 rows changed, from 4 spellings
+  (exported to `outputs/exports/item_name_mapping.csv`). Unique items:
+  **167 before and 167 after** — the inconsistencies were formatting only;
+  no two items were merged. Standardising still matters: it prevents
+  future data (e.g. `Whole Milk`) from splitting one item in two.
+- **Consequences / limitations:** Synonyms and near-duplicates are not
+  detected; a fuzzy-matching review is possible future work.
+
+## D6 — Load every value as text
+
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** By default pandas converts `1001` to an integer and turns
+  strings such as `NA`, `null` or empty cells into missing values while
+  reading the file.
+- **Decision:** `DataLoader` reads with `dtype=str, keep_default_na=False`;
+  only `DataCleaner` interprets values.
+- **Why:** Separates responsibilities (loader = structure, cleaner =
+  meaning), keeps the raw values inspectable, and means every rejected
+  value is counted in the `CleaningReport` instead of being silently
+  converted.
+- **Consequences:** The cleaner must handle blanks and type conversion
+  itself, which adds code but makes every rule explicit and testable.
 
 <!-- Template for new entries:
 ## Dn — Title
