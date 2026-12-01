@@ -5,7 +5,7 @@ paths:
   raw_data: "data/raw/Supermarket_dataset_PAI.csv"
   processed_data: "data/processed/cleaned_basket_data.csv"
   database: "data/processed/supermarket_baskets.db"
-  schema: "config/schema.sql"
+  schema_dir: "src/db/schema"      # *.sql files run in name order
   charts_dir: "outputs/charts"
   exports_dir: "outputs/exports"
   log_file: "outputs/logs/activity.log"

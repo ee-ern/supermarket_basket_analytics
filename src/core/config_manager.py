@@ -7,7 +7,9 @@ from typing import Any
 
 import yaml
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+from src.core.exceptions import ConfigError
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 
 VALID_DUPLICATE_POLICIES = {"aggregate_quantity", "drop", "keep"}
@@ -15,16 +17,13 @@ VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 
 # Section -> keys that must be present for the application to run.
 REQUIRED_KEYS: dict[str, set[str]] = {
-    "paths": {"raw_data", "processed_data", "database", "charts_dir", "exports_dir", "log_file"},
+    "paths": {"raw_data", "processed_data", "database", "schema_dir", "charts_dir",
+              "exports_dir", "log_file"},
     "dataset": {"required_columns"},
     "cleaning": {"date_format", "duplicate_policy"},
     "analytics": {"top_k", "min_cooccurrence_count"},
     "logging": {"level", "console_level", "max_bytes", "backup_count"},
 }
-
-
-class ConfigError(Exception):
-    """Raised when the configuration file is missing or invalid."""
 
 
 class ConfigManager:

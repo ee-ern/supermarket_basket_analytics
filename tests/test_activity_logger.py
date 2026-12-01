@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from src.activity_logger import ActivityLogger
+from src.core.activity_logger import ActivityLogger
 
 
 def test_log_action_writes_to_file(tmp_path: Path) -> None:
