@@ -5,4 +5,3 @@ PyYAML
 openpyxl
 pytest
 pytest-cov
-ruff

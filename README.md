@@ -25,15 +25,16 @@ The dataset must be at `data/raw/Supermarket_dataset_PAI.csv`.
 python src/main.py
 ```
 
-## Test and lint
+Running it loads and cleans the dataset, prints a cleaning report, and
+saves the cleaned data to `data/processed/` and the item-name mapping to
+`outputs/exports/`. Both folders are created automatically.
+
+## Test
 
 ```bash
 pytest                 # run all tests
 pytest --cov           # with coverage report
-ruff check .           # lint
 ```
-
-Tests also run automatically on GitHub for every push (`.github/workflows/ci.yml`).
 
 ## Configuration
 
@@ -60,7 +61,7 @@ core (config, logging, exceptions) and data (loading, cleaning) support all laye
 ```
 ├── config/config.yaml         settings
 ├── data/raw/                  original dataset (never modified)
-├── data/processed/            cleaned CSV + SQLite database
+├── data/processed/            cleaned CSV + SQLite database (generated)
 ├── src/
 │   ├── main.py                entry point: builds objects, starts the CLI
 │   ├── core/                  config_manager, activity_logger, exceptions
@@ -73,13 +74,5 @@ core (config, logging, exceptions) and data (loading, cleaning) support all laye
 │   ├── conftest.py            shared fixtures (sample CSV, temp config, in-memory DB)
 │   ├── fixtures/              small hand-checked sample data
 │   └── test_*.py
-├── outputs/                   charts/, exports/, logs/
-└── docs/                      decisions.md, ai_use_log.md, sql_examples.md, diagrams/
+└── outputs/                   charts/, exports/, logs/ (generated)
 ```
-
-## Documentation
-
-- `docs/decisions.md` — design decisions, alternatives and reasons
-- `docs/ai_use_log.md` — record of AI assistance and how it was checked
-- `docs/sql_examples.md` — example SQL queries with outputs
-- `docs/diagrams/` — class and ER diagrams
