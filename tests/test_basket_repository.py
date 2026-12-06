@@ -9,7 +9,7 @@ from src.core.config_manager import ConfigManager
 from src.core.exceptions import DatabaseError, DataValidationError
 from src.data.data_cleaner import DataCleaner
 from src.data.data_loader import DataLoader
-from src.db.basket_repository import BasketRepository
+from src.db.basket_repository import EXAMPLE_QUERIES, BasketRepository
 from src.db.database_manager import DatabaseManager
 from tests.helpers import REQUIRED, make_cleaner
 
@@ -203,26 +203,16 @@ def test_delete_missing_basket_fails(repo) -> None:
 
 
 # ================================================================ summary SQL
-def test_item_frequencies_most_and_least(repo) -> None:
-    top = repo.item_frequencies(limit=1)[0]
-    assert (top["item_name"], top["baskets"]) == ("whole milk", 5)   # 1001 x2, 1002, 1004, 1005
-    assert repo.item_frequencies(limit=1, ascending=True)[0]["baskets"] == 1
 
 
-def test_member_activity(repo) -> None:
-    top = repo.member_activity(limit=1)[0]
-    assert (top["member_id"], top["baskets"]) == (1001, 2)
 
 
-def test_monthly_basket_counts_total(repo, sample_expected) -> None:
-    assert sum(row["baskets"] for row in repo.monthly_basket_counts()) == sample_expected["baskets"]
 
 
-def test_basket_size_distribution_total(repo, sample_expected) -> None:
-    rows = repo.basket_size_distribution()
-    assert sum(row["baskets"] for row in rows) == sample_expected["baskets"]
-    assert sum(r["basket_size"] * r["baskets"] for r in rows) == \
-        sample_expected["rows_after_aggregation"]
+
+
+
+
 
 
 def test_item_pairs_match_pandas(repo) -> None:
@@ -236,6 +226,18 @@ def test_item_pairs_match_pandas(repo) -> None:
     got = {tuple(sorted((r["item_a"], r["item_b"]))): r["baskets"]
            for r in repo.item_pairs(limit=100)}
     assert got == expected
+
+
+@pytest.mark.parametrize("name", list(EXAMPLE_QUERIES))
+def test_every_example_query_runs(repo, name) -> None:
+    assert repo.run_read_only_query(EXAMPLE_QUERIES[name])      # returns rows
+
+
+def test_example_query_results(repo) -> None:
+    by_year = repo.run_read_only_query(EXAMPLE_QUERIES[next(iter(EXAMPLE_QUERIES))])
+    assert [tuple(r) for r in by_year] == [("2015", 6, 15)]     # 6 baskets, 15 units
+    top = repo.run_read_only_query(list(EXAMPLE_QUERIES.values())[1])[0]
+    assert (top["item_name"], top["baskets"]) == ("whole milk", 5)
 
 
 # ========================================================= read-only SQL box

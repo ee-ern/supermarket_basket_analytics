@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from datetime import date
 from typing import Any
@@ -35,14 +36,66 @@ class BasketFilter:
     min_size: int | None = None
     max_size: int | None = None
 
-    def is_empty(self) -> bool:
-        return all(getattr(self, f.name) is None for f in fields(self))
+    def active(self) -> dict[str, Any]:
+        """Only the criteria that were set, e.g. {'member_id': 1001, 'month': 3}."""
+        return {f.name: getattr(self, f.name) for f in fields(self)
+                if getattr(self, f.name) not in (None, "")}
 
     def describe(self) -> str:
         """Readable summary, e.g. 'member_id=1001, month=3'."""
-        parts = [f"{f.name}={getattr(self, f.name)}" for f in fields(self)
-                 if getattr(self, f.name) is not None]
-        return ", ".join(parts) or "no filters"
+        return ", ".join(f"{name}={value}" for name, value in self.active().items()) \
+            or "no filters"
+
+    # ------------------------------------------------------------ validation
+    def validate(self) -> None:
+        """Raise DataValidationError if any criterion is impossible."""
+        self._check_whole_numbers()
+        self._check_ranges()
+        self._check_dates()
+
+    def _check_whole_numbers(self) -> None:
+        for name in ("member_id", "year", "month", "min_size", "max_size"):
+            value = getattr(self, name)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+                raise DataValidationError(f"{name} must be a whole number, got {value!r}.")
+
+    def _check_ranges(self) -> None:
+        limits = {"member_id": (1, None), "year": (1, None), "month": (1, 12),
+                  "min_size": (1, None), "max_size": (1, None)}
+        for name, (low, high) in limits.items():
+            value = getattr(self, name)
+            if value is not None and (value < low or (high is not None and value > high)):
+                allowed = f"{low}-{high}" if high else f">= {low}"
+                raise DataValidationError(f"{name} must be {allowed}, got {value}.")
+        if self.min_size and self.max_size and self.min_size > self.max_size:
+            raise DataValidationError("min_size is larger than max_size.")
+
+    def _check_dates(self) -> None:
+        parsed = {}
+        for name in ("date_from", "date_to"):
+            value = getattr(self, name)
+            if value is not None:
+                try:
+                    parsed[name] = pd.Timestamp(value)
+                except ValueError as exc:
+                    raise DataValidationError(f"Invalid {name}: '{value}'.") from exc
+        if len(parsed) == 2 and parsed["date_from"] > parsed["date_to"]:
+            raise DataValidationError("Start date is after end date.")
+
+
+# How each criterion selects rows: (lines, value, basket sizes per line) -> True/False per line.
+_FilterRule = Callable[[pd.DataFrame, Any, pd.Series], pd.Series]
+FILTER_RULES: dict[str, _FilterRule] = {
+    "member_id": lambda lines, value, sizes: lines["member_id"] == value,
+    "item": lambda lines, value, sizes: lines["item_name"].str.contains(
+        DataCleaner.standardise_item_name(value), regex=False),
+    "date_from": lambda lines, value, sizes: lines["purchase_date"] >= pd.Timestamp(value),
+    "date_to": lambda lines, value, sizes: lines["purchase_date"] <= pd.Timestamp(value),
+    "year": lambda lines, value, sizes: lines["purchase_date"].dt.year == value,
+    "month": lambda lines, value, sizes: lines["purchase_date"].dt.month == value,
+    "min_size": lambda lines, value, sizes: sizes >= value,
+    "max_size": lambda lines, value, sizes: sizes <= value,
+}
 
 
 class BasketAnalytics:
@@ -250,62 +303,16 @@ class BasketAnalytics:
 
     # ============================================================= filters
     def filter(self, criteria: BasketFilter) -> pd.DataFrame:
-        """Basket lines matching every given criterion (see BasketFilter)."""
-        self._validate(criteria)
+        """Basket lines matching every criterion that was set (combined with AND)."""
+        criteria.validate()
         data = self.lines
-        sizes = self._basket_sizes()                       # measured on whole baskets
+        sizes = data["basket_id"].map(self._basket_sizes())   # size of each line's basket
         mask = pd.Series(True, index=data.index)
-        if criteria.member_id is not None:
-            mask &= data["member_id"] == int(criteria.member_id)
-        if criteria.item:
-            text = DataCleaner.standardise_item_name(criteria.item)
-            mask &= data["item_name"].str.contains(text, regex=False)
-        if criteria.date_from is not None:
-            mask &= data["purchase_date"] >= pd.Timestamp(criteria.date_from)
-        if criteria.date_to is not None:
-            mask &= data["purchase_date"] <= pd.Timestamp(criteria.date_to)
-        if criteria.year is not None:
-            mask &= data["purchase_date"].dt.year == criteria.year
-        if criteria.month is not None:
-            mask &= data["purchase_date"].dt.month == criteria.month
-        if criteria.min_size is not None:
-            mask &= data["basket_id"].map(sizes) >= criteria.min_size
-        if criteria.max_size is not None:
-            mask &= data["basket_id"].map(sizes) <= criteria.max_size
+        for name, value in criteria.active().items():
+            mask &= FILTER_RULES[name](data, value, sizes)
         result = data[mask].reset_index(drop=True)
         logger.info("Filter (%s) -> %s lines", criteria.describe(), len(result))
         return result
-
-    @staticmethod
-    def _validate(criteria: BasketFilter) -> None:
-        def check_dates() -> None:
-            for label in ("date_from", "date_to"):
-                value = getattr(criteria, label)
-                if value is not None:
-                    try:
-                        pd.Timestamp(value)
-                    except ValueError as exc:
-                        raise DataValidationError(f"Invalid {label}: '{value}'.") from exc
-            if (criteria.date_from is not None and criteria.date_to is not None
-                    and pd.Timestamp(criteria.date_from) > pd.Timestamp(criteria.date_to)):
-                raise DataValidationError("Start date is after end date.")
-
-        check_dates()
-        for label in ("member_id", "year", "month", "min_size", "max_size"):
-            value = getattr(criteria, label)
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
-                raise DataValidationError(f"{label} must be a whole number, got {value!r}.")
-        if criteria.year is not None and criteria.year < 1:
-            raise DataValidationError(f"Year must be positive, got {criteria.year}.")
-        if criteria.month is not None and not 1 <= criteria.month <= 12:
-            raise DataValidationError(f"Month must be 1-12, got {criteria.month}.")
-        for label in ("min_size", "max_size"):
-            value = getattr(criteria, label)
-            if value is not None and value < 1:
-                raise DataValidationError(f"{label} must be at least 1, got {value}.")
-        if (criteria.min_size is not None and criteria.max_size is not None
-                and criteria.min_size > criteria.max_size):
-            raise DataValidationError("min_size is larger than max_size.")
 
     def filter_summary(self, criteria: BasketFilter) -> dict[str, int]:
         """Counts for a filtered selection (lines, baskets, members, items)."""

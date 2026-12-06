@@ -42,11 +42,13 @@ import heapq
 from collections import Counter, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
+from difflib import get_close_matches
 from itertools import combinations
 from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from src.algorithms.ranking import RankingStrategy, alphabetical_first, get_ranking
 from src.core.activity_logger import ActivityLogger
 from src.core.exceptions import DataValidationError
 from src.data.data_cleaner import DataCleaner
@@ -56,7 +58,6 @@ if TYPE_CHECKING:
 
 logger = ActivityLogger.get_logger("ItemCooccurrenceGraph")
 
-METRICS = ("lift", "confidence", "count")
 
 
 @dataclass(frozen=True)
@@ -134,13 +135,13 @@ class ItemCooccurrenceGraph:
         return sorted(self._adjacency)
 
     def _key(self, item: str) -> str:
+        """The stored name for an item, or a helpful error with close matches."""
         name = DataCleaner.standardise_item_name(item)
         if name not in self._adjacency:
-            raise DataValidationError(f"'{name}' is not in the data.")
+            close = get_close_matches(name, self._adjacency, n=3, cutoff=0.6)
+            hint = f" Did you mean: {', '.join(close)}?" if close else ""
+            raise DataValidationError(f"'{name}' is not in the data.{hint}")
         return name
-
-    def __contains__(self, item: str) -> bool:
-        return DataCleaner.standardise_item_name(item) in self._adjacency
 
     def baskets_with(self, item: str) -> int:
         return self._item_baskets[self._key(item)]
@@ -155,56 +156,42 @@ class ItemCooccurrenceGraph:
     # ============================================================ measures
     def association(self, item: str, other: str) -> Association:
         x, y = self._key(item), self._key(other)
-        together = self._adjacency[x].get(y, 0)
+        together = self.weight(x, y)
         n = self.basket_count
         support = together / n
         confidence = together / self._item_baskets[x]
         lift = confidence / (self._item_baskets[y] / n)
         return Association(x, y, together, support, confidence, lift)
 
-    def _score(self, association: Association, metric: str) -> float:
-        if metric == "lift":
-            return association.lift
-        if metric == "confidence":
-            return association.confidence
-        return float(association.together)
-
-    @staticmethod
-    def _check(metric: str, k: int, min_count: int) -> None:
-        if metric not in METRICS:
-            raise DataValidationError(f"Metric must be one of {list(METRICS)}, got '{metric}'.")
-        for label, value in (("k", k), ("min_count", min_count)):
-            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                raise DataValidationError(f"{label} must be a whole number >= 1, got {value!r}.")
-
     # ===================================================== top-k with a heap
-    def recommend(self, item: str, k: int = 10, metric: str = "lift",
+    def recommend(self, item: str, k: int = 10, ranking: str | RankingStrategy = "lift",
                   min_count: int = 1) -> list[Association]:
-        """'Customers who bought X also bought ...', best k by the chosen metric.
+        """'Customers who bought X also bought ...', best k by the chosen ranking.
 
+        ranking is a RankingStrategy (or its name); the graph only calls its
+        sort_key(), so any ranking rule works here (polymorphism).
         heapq.nlargest keeps only the best k candidates in a heap while scanning
         the d neighbours: O(d log k), cheaper than sorting all d (O(d log d)).
         min_count drops pairs seen in too few baskets, where lift is unreliable.
-        Ties are broken by baskets together, then alphabetically.
         """
-        self._check(metric, k, min_count)
+        strategy = get_ranking(ranking)
+        _require_whole_number(k, "k")
+        _require_whole_number(min_count, "min_count")
         x = self._key(item)
         candidates = (self.association(x, y) for y, w in self._adjacency[x].items()
                       if w >= min_count)
-        return heapq.nlargest(k, candidates,
-                              key=lambda a: (self._score(a, metric), a.together,
-                                             _reverse_alpha(a.other)))
+        return heapq.nlargest(k, candidates, key=strategy.sort_key)
 
-    def strongest_pairs(self, k: int = 10, metric: str = "count",
+    def strongest_pairs(self, k: int = 10, ranking: str | RankingStrategy = "count",
                         min_count: int = 1) -> list[Association]:
         """Best k item pairs in the whole graph. O(E log k) with a heap."""
-        self._check(metric, k, min_count)
+        strategy = get_ranking(ranking)
+        _require_whole_number(k, "k")
+        _require_whole_number(min_count, "min_count")
         candidates = (self.association(a, b)
                       for a, neighbours in self._adjacency.items()
                       for b, w in neighbours.items() if a < b and w >= min_count)
-        return heapq.nlargest(k, candidates,
-                              key=lambda s: (self._score(s, metric), s.together,
-                                             _reverse_alpha(s.item + "|" + s.other)))
+        return heapq.nlargest(k, candidates, key=strategy.sort_key)
 
     # =========================================================== centrality
     def centrality(self, k: int = 10) -> list[dict[str, object]]:
@@ -215,11 +202,10 @@ class ItemCooccurrenceGraph:
         strength = sum of edge weights (total co-purchases)
         Ranked by degree, then strength. O(V + E) to score, O(V log k) to pick.
         """
-        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
-            raise DataValidationError(f"k must be a whole number >= 1, got {k!r}.")
+        _require_whole_number(k, "k")
         others = max(self.node_count - 1, 1)
         scored = ((len(nb), sum(nb.values()), item) for item, nb in self._adjacency.items())
-        best = heapq.nlargest(k, scored, key=lambda t: (t[0], t[1], _reverse_alpha(t[2])))
+        best = heapq.nlargest(k, scored, key=lambda t: (t[0], t[1], alphabetical_first(t[2])))
         return [{"item_name": item, "degree": degree,
                  "degree_centrality": round(degree / others, 4), "strength": strength,
                  "baskets": self._item_baskets[item]}
@@ -235,8 +221,8 @@ class ItemCooccurrenceGraph:
         Hop 1 = bought directly with the item; hop 2 = bought with one of those.
         O(V + E).
         """
-        if isinstance(max_hops, bool) or not isinstance(max_hops, int) or max_hops < 1:
-            raise DataValidationError(f"max_hops must be a whole number >= 1, got {max_hops!r}.")
+        _require_whole_number(max_hops, "max_hops")
+        _require_whole_number(min_count, "min_count")
         start = self._key(item)
         distance = {start: 0}
         queue = deque([start])
@@ -282,6 +268,7 @@ class ItemCooccurrenceGraph:
         return graph
 
 
-def _reverse_alpha(text: str) -> tuple[int, ...]:
-    """Sort key that puts 'apple' above 'banana' inside heapq.nlargest."""
-    return tuple(-ord(ch) for ch in text)
+
+def _require_whole_number(value: object, label: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise DataValidationError(f"{label} must be a whole number >= 1, got {value!r}.")

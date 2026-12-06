@@ -143,61 +143,79 @@ class DataCleaner:
 
     # --------------------------------------------------------------------- main
     def clean(self, raw: pd.DataFrame) -> CleaningResult:
+        """Run the cleaning steps in order; each step records what it changed."""
+        df, report = self._prepare(raw)
+        for step in (self._drop_missing, self._check_members, self._standardise_items,
+                     self._parse_dates):
+            df = step(df, report)
+        if df.empty:
+            raise DataValidationError("No valid rows remain after cleaning.")
+        df = self._handle_duplicates(df, report)
+        df = self._add_basket_ids(df)
+        self._fill_summary(report, df)
+        self._log.info("Cleaning complete: %s", "; ".join(
+            line.strip() for line in report.summary_lines()))
+        return CleaningResult(data=df, report=report)
+
+    # ------------------------------------------------------------------ steps
+    def _prepare(self, raw: pd.DataFrame) -> tuple[pd.DataFrame, CleaningReport]:
+        """Check the columns, copy them (never modify the caller's data), rename."""
         headers = [self.columns[role] for role in ROLE_TO_RAW]
         missing = [column for column in headers if column not in raw.columns]
         if missing:
             raise DataValidationError(f"Cannot clean: missing column(s) {missing}")
-
-        # Copy (never modify the caller's data) and switch to internal names.
         df = raw[headers].rename(columns={self.columns[role]: internal
                                           for role, internal in ROLE_TO_RAW.items()})
         report = CleaningReport(duplicate_policy=self.duplicate_policy, raw_rows=len(df))
         report.unique_items_before = df[RAW_ITEM].dropna().nunique()
+        return df, report
 
-        # 1. Missing values
+    def _drop_missing(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
+        """Step 1: drop rows with a blank member, date or item."""
         blank = (self._is_blank(df[RAW_MEMBER]) | self._is_blank(df[RAW_DATE])
                  | self._is_blank(df[RAW_ITEM]))
         report.missing_values_dropped = int(blank.sum())
-        df = df[~blank]
+        return df[~blank]
 
-        # 2. Member numbers: digits only, greater than zero
+    @staticmethod
+    def _check_members(df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
+        """Step 2: member numbers must be digits only and greater than zero."""
         members = df[RAW_MEMBER].astype(str).str.strip()
-        valid_member = members.str.fullmatch(_POSITIVE_INTEGER) & (members.str.lstrip("0") != "")
-        report.invalid_members_dropped = int((~valid_member).sum())
-        df = df[valid_member].copy()
-        df["member_number"] = members[valid_member].astype("int64")
+        valid = members.str.fullmatch(_POSITIVE_INTEGER) & (members.str.lstrip("0") != "")
+        report.invalid_members_dropped = int((~valid).sum())
+        df = df[valid].copy()
+        df["member_number"] = members[valid].astype("int64")
+        return df
 
-        # 3. Item names
+    def _standardise_items(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
+        """Step 3: one spelling per item; remember which names changed."""
         df["item"] = df[RAW_ITEM].map(self.standardise_item_name)
         changed = df[RAW_ITEM] != df["item"]
         report.item_names_standardised = int(changed.sum())
         report.name_mapping = dict(zip(df.loc[changed, RAW_ITEM], df.loc[changed, "item"],
                                        strict=True))
+        return df
 
-        # 4. Dates: the exact format only, so '2015-01-01' or '31-02-2015' fail
+    def _parse_dates(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
+        """Step 4: the configured format only, so '2015-01-01' or '31-02-2015' fail."""
         df["purchase_date"] = pd.to_datetime(df[RAW_DATE].str.strip(),
                                              format=self.date_format, errors="coerce")
-        bad_date = df["purchase_date"].isna()
-        report.invalid_dates_dropped = int(bad_date.sum())
-        df = df[~bad_date]
+        bad = df["purchase_date"].isna()
+        report.invalid_dates_dropped = int(bad.sum())
+        return df[~bad]
 
-        if df.empty:
-            raise DataValidationError("No valid rows remain after cleaning.")
-
-        # 5. Repeated member-date-item rows
+    def _handle_duplicates(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
+        """Step 5: count repeated member-date-item rows, then apply the policy."""
         report.duplicate_rows = int(df.duplicated(KEY_COLUMNS).sum())
-        df = self._apply_duplicate_policy(df[KEY_COLUMNS])
+        return self._apply_duplicate_policy(df[KEY_COLUMNS])
 
-        # 6. Basket identifier and final ordering
+    @staticmethod
+    def _add_basket_ids(df: pd.DataFrame) -> pd.DataFrame:
+        """Step 6: basket id = member + ISO date; final column order and sort."""
         df["basket_id"] = (df["member_number"].astype(str) + "_"
                            + df["purchase_date"].dt.strftime("%Y-%m-%d"))
-        df = (df.sort_values(["purchase_date", "member_number", "item"])
-                .reset_index(drop=True)[CLEAN_COLUMNS])
-
-        self._fill_summary(report, df)
-        self._log.info("Cleaning complete: %s", "; ".join(
-            line.strip() for line in report.summary_lines()))
-        return CleaningResult(data=df, report=report)
+        return (df.sort_values(["purchase_date", "member_number", "item"])
+                  .reset_index(drop=True)[CLEAN_COLUMNS])
 
     def _apply_duplicate_policy(self, df: pd.DataFrame) -> pd.DataFrame:
         if self.duplicate_policy == "aggregate_quantity":

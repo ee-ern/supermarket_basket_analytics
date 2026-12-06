@@ -10,6 +10,7 @@ from src.app import BasketApp
 from src.core.config_manager import ConfigManager
 from src.db.database_manager import DEFAULT_SCHEMA_DIR
 from src.main import main
+from src.ui.console_io import ConsoleIO
 from src.ui.user_interface import UserInterface
 
 
@@ -37,7 +38,7 @@ def run_ui(app: BasketApp, answers: list[str], monkeypatch=None) -> str:
     script = iter(answers)
     output = StringIO()
     console = Console(file=output, width=120, force_terminal=False)
-    UserInterface(app, console=console, input_func=lambda prompt: next(script)).run()
+    UserInterface(app, ConsoleIO(console, lambda prompt: next(script))).run()
     return output.getvalue()
 
 
@@ -80,6 +81,17 @@ def test_invalid_menu_choice_is_reported(app) -> None:
     assert out.count("is not an option") == 2
 
 
+def test_sql_search_with_paging(app) -> None:
+    out = run_ui(app, ["3", "", "milk", "", "", "2", "", "q", "0"])
+    assert "Basket lines 1-2 of 6" in out and "Basket lines 3-4 of 6" in out
+    assert "Basket lines 5-6" not in out                    # stopped with q
+
+
+def test_sql_search_no_match(app) -> None:
+    out = run_ui(app, ["3", "1005", "soda", "", "", "0"])
+    assert "No matching records" in out
+
+
 def test_filter_and_export(app) -> None:
     out = run_ui(app, ["4", "", "milk", "", "", "", "", "", "", "y", "0"])
     assert "item_id=" not in out and "item=milk" in out
@@ -111,14 +123,14 @@ def test_insights_trends_and_recommendations(app) -> None:
                        "8", "1", "lift", "3", "1", "rolls/buns", "3", "3",
                        "4", "soda", "2", "1", "b", "0"])
     for text in ("Top 3 items", "Bought with 'whole milk'", "Monthly activity",
-                 "Basket size statistics", "also bought (by lift)", "Most connected items",
-                 "Items within 2 steps of 'soda'"):
+                 "Basket size statistics", "Bought with 'rolls/buns' (by lift)",
+                 "Most connected items", "Items within 2 steps of 'soda'"):
         assert text in out
 
 
 def test_sql_menu_blocks_writes(app) -> None:
     out = run_ui(app, ["9", "1", "c", "DELETE FROM items", "b", "0"])
-    assert "Result" in out and "Query rejected" in out
+    assert "Result" in out and "Query rejected" in out and "SELECT" in out
     assert app.repository.summary_counts()["items"] == 7
 
 
@@ -126,6 +138,16 @@ def test_charts_and_excel_from_menu(app, monkeypatch) -> None:
     run_ui(app, ["10", "y", "11", "1", "b", "0"], monkeypatch)
     assert len(list(app.config.path("charts_dir").glob("*.png"))) == 6
     assert len(list(app.config.path("exports_dir").glob("*.xlsx"))) == 1
+
+
+def test_ranking_rules_are_explained_by_each_strategy(app) -> None:
+    out = run_ui(app, ["8", "5", "b", "0"])
+    assert "lift:" in out and "confidence:" in out and "count:" in out
+
+
+def test_unknown_item_suggests_match(app) -> None:
+    out = run_ui(app, ["8", "1", "lift", "3", "1", "yoghurt", "b", "0"])
+    assert "Did you mean: yogurt" in out
 
 
 def test_back_key_returns_to_menu(app) -> None:

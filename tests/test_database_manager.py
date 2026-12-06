@@ -33,9 +33,8 @@ def test_indexes_exist(db) -> None:
 
 
 def test_foreign_keys_are_enforced(db) -> None:
-    with pytest.raises(DatabaseError, match="FOREIGN KEY"):
-        with db.transaction() as con:
-            con.execute("INSERT INTO baskets (member_id, purchase_date) VALUES (999, '2015-01-01')")
+    with pytest.raises(DatabaseError, match="FOREIGN KEY"), db.transaction() as con:
+        con.execute("INSERT INTO baskets (member_id, purchase_date) VALUES (999, '2015-01-01')")
 
 
 @pytest.mark.parametrize("bad_sql", [
@@ -48,16 +47,14 @@ def test_foreign_keys_are_enforced(db) -> None:
 def test_check_constraints_reject_bad_rows(db, bad_sql: str) -> None:
     with db.transaction() as con:
         con.execute("INSERT INTO members VALUES (1)")
-    with pytest.raises(DatabaseError):
-        with db.transaction() as con:
-            con.execute(bad_sql)
+    with pytest.raises(DatabaseError), db.transaction() as con:
+        con.execute(bad_sql)
 
 
 def test_failed_transaction_rolls_back_everything(db) -> None:
-    with pytest.raises(DatabaseError):
-        with db.transaction() as con:
-            con.execute("INSERT INTO members VALUES (1)")
-            con.execute("INSERT INTO members VALUES (1)")    # duplicate key -> error
+    with pytest.raises(DatabaseError), db.transaction() as con:
+        con.execute("INSERT INTO members VALUES (1)")
+        con.execute("INSERT INTO members VALUES (1)")    # duplicate key -> error
     assert db.table_counts()["members"] == 0                # first insert undone too
 
 

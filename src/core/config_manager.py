@@ -16,6 +16,14 @@ VALID_DUPLICATE_POLICIES = {"aggregate_quantity", "drop", "keep"}
 VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 COLUMN_ROLES = ("member", "date", "item")   # fields every basket dataset must provide
 
+# Settings that must be whole numbers, with their smallest allowed value.
+WHOLE_NUMBER_SETTINGS: dict[tuple[str, str], int] = {
+    ("analytics", "top_k"): 1,
+    ("analytics", "min_cooccurrence_count"): 1,
+    ("logging", "max_bytes"): 0,
+    ("logging", "backup_count"): 0,
+}
+
 # Section -> keys that must be present for the application to run.
 REQUIRED_KEYS: dict[str, set[str]] = {
     "paths": {"raw_data", "processed_data", "database", "schema_dir", "charts_dir",
@@ -56,6 +64,13 @@ class ConfigManager:
         return data
 
     def _validate(self) -> None:
+        """Run every check; the first problem found stops start-up with a clear message."""
+        self._check_sections()
+        self._check_choices()
+        self._check_whole_numbers()
+        self._check_columns()
+
+    def _check_sections(self) -> None:
         for section, keys in REQUIRED_KEYS.items():
             values = self._config.get(section)
             if not isinstance(values, dict):
@@ -64,26 +79,23 @@ class ConfigManager:
             if missing:
                 raise ConfigError(f"Missing keys in '{section}': {sorted(missing)}")
 
+    def _check_choices(self) -> None:
         policy = self.get("cleaning", "duplicate_policy")
         if policy not in VALID_DUPLICATE_POLICIES:
-            raise ConfigError(
-                f"Invalid duplicate_policy '{policy}'. "
-                f"Choose one of {sorted(VALID_DUPLICATE_POLICIES)}."
-            )
-
+            raise ConfigError(f"Invalid duplicate_policy '{policy}'. "
+                              f"Choose one of {sorted(VALID_DUPLICATE_POLICIES)}.")
         for key in ("level", "console_level"):
             level = str(self.get("logging", key)).upper()
             if level not in VALID_LOG_LEVELS:
                 raise ConfigError(f"Invalid logging.{key} '{level}'.")
 
-        for section, key, minimum in (("analytics", "top_k", 1),
-                                      ("analytics", "min_cooccurrence_count", 1),
-                                      ("logging", "max_bytes", 0),
-                                      ("logging", "backup_count", 0)):
+    def _check_whole_numbers(self) -> None:
+        for (section, key), minimum in WHOLE_NUMBER_SETTINGS.items():
             value = self.get(section, key)
             if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
                 raise ConfigError(f"{section}.{key} must be a whole number >= {minimum}.")
 
+    def _check_columns(self) -> None:
         columns = self.get("dataset", "columns")
         if not isinstance(columns, dict) or set(columns) != set(COLUMN_ROLES):
             raise ConfigError(f"dataset.columns must map exactly {list(COLUMN_ROLES)} "

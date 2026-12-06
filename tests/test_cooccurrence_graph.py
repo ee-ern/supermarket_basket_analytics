@@ -52,7 +52,6 @@ def test_edges_are_stored_both_ways(graph) -> None:
 
 def test_neighbours_and_lookup_cleans_names(graph) -> None:
     assert graph.neighbours("  Yogurt ") == {"whole milk": 1, "soda": 1}
-    assert "WHOLE MILK" in graph and "caviar" not in graph
 
 
 def test_quantity_does_not_inflate_weights(graph) -> None:
@@ -83,14 +82,14 @@ def test_association_measures(graph) -> None:
 
 
 def test_recommend_by_lift_demotes_popular_item(graph) -> None:
-    by_lift = [a.other for a in graph.recommend("rolls/buns", metric="lift")]
-    by_count = [a.other for a in graph.recommend("rolls/buns", metric="count")]
+    by_lift = [a.other for a in graph.recommend("rolls/buns", ranking="lift")]
+    by_count = [a.other for a in graph.recommend("rolls/buns", ranking="count")]
     assert by_lift == ["cream cheese", "whole milk"]
     assert by_count == ["whole milk", "cream cheese"]
 
 
 def test_recommend_tie_break_and_k(graph) -> None:
-    top = graph.recommend("whole milk", k=3, metric="lift")
+    top = graph.recommend("whole milk", k=3, ranking="lift")
     # lift 1.2 for rolls/buns, cream cheese, tropical fruit, uht-milk; rolls/buns has 2 baskets.
     assert [a.other for a in top] == ["rolls/buns", "cream cheese", "tropical fruit"]
 
@@ -101,7 +100,7 @@ def test_recommend_min_count(graph) -> None:
 
 def test_recommend_matches_sorting_everything(graph) -> None:
     """The heap must give the same answer as a full sort, just faster."""
-    heap = graph.recommend("whole milk", k=5, metric="confidence")
+    heap = graph.recommend("whole milk", k=5, ranking="confidence")
     every = sorted((graph.association("whole milk", y) for y in graph.neighbours("whole milk")),
                    key=lambda a: (-a.confidence, -a.together, a.other))[:5]
     assert [a.other for a in heap] == [a.other for a in every]
@@ -112,7 +111,7 @@ def test_strongest_pairs(graph) -> None:
     assert {top.item, top.other} == {"rolls/buns", "whole milk"} and top.together == 2
 
 
-@pytest.mark.parametrize("kwargs", [{"metric": "magic"}, {"k": 0}, {"min_count": 0},
+@pytest.mark.parametrize("kwargs", [{"ranking": "magic"}, {"k": 0}, {"min_count": 0},
                                     {"k": "3"}])
 def test_recommend_rejects_bad_arguments(graph, kwargs) -> None:
     with pytest.raises(DataValidationError):
@@ -122,6 +121,11 @@ def test_recommend_rejects_bad_arguments(graph, kwargs) -> None:
 def test_unknown_item_rejected(graph) -> None:
     with pytest.raises(DataValidationError, match="not in the data"):
         graph.recommend("caviar")
+
+
+def test_unknown_item_suggests_close_matches(graph) -> None:
+    with pytest.raises(DataValidationError, match="Did you mean: whole milk"):
+        graph.recommend("whole milkk")
 
 
 # ============================================================ centrality

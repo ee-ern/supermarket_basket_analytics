@@ -326,39 +326,9 @@ class BasketRepository:
             return "", ()
         return " LIMIT ?", (self._positive_int(limit, "Limit"),)
 
-    def item_frequencies(self, limit: int | None = None,
-                         ascending: bool = False) -> list[sqlite3.Row]:
-        """Items ranked by how many baskets contain them (all items unless limited)."""
-        order = "ASC" if ascending else "DESC"          # chosen from two fixed words
-        limit_sql, limit_params = self._limit_clause(limit)
-        return self.db.query(
-            "SELECT i.item_name, COUNT(*) AS baskets, SUM(bi.quantity) AS total_quantity "
-            "FROM basket_items AS bi JOIN items AS i ON i.item_id = bi.item_id "
-            f"GROUP BY i.item_id ORDER BY baskets {order}, i.item_name{limit_sql}",
-            limit_params)
 
-    def member_activity(self, limit: int | None = None) -> list[sqlite3.Row]:
-        """Members ranked by baskets, then units bought (all members unless limited)."""
-        limit_sql, limit_params = self._limit_clause(limit)
-        return self.db.query(
-            "SELECT b.member_id, COUNT(DISTINCT b.basket_id) AS baskets, "
-            "       SUM(bi.quantity) AS total_quantity "
-            "FROM baskets AS b JOIN basket_items AS bi ON bi.basket_id = b.basket_id "
-            "GROUP BY b.member_id ORDER BY baskets DESC, total_quantity DESC, b.member_id"
-            f"{limit_sql}", limit_params)
 
-    def monthly_basket_counts(self) -> list[sqlite3.Row]:
-        """Number of baskets per calendar month ('YYYY-MM')."""
-        return self.db.query(
-            "SELECT strftime('%Y-%m', purchase_date) AS month, COUNT(*) AS baskets "
-            "FROM baskets GROUP BY month ORDER BY month")
 
-    def basket_size_distribution(self) -> list[sqlite3.Row]:
-        """How many baskets contain 1, 2, 3 ... distinct items."""
-        return self.db.query(
-            "SELECT basket_size, COUNT(*) AS baskets FROM ("
-            "    SELECT basket_id, COUNT(*) AS basket_size FROM basket_items GROUP BY basket_id"
-            ") GROUP BY basket_size ORDER BY basket_size")
 
     def item_pairs(self, limit: int | None = None, min_count: int = 1) -> list[sqlite3.Row]:
         """Pairs of items bought in the same basket, most common first (self-join).

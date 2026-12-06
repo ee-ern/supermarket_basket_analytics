@@ -40,12 +40,12 @@ python src/main.py --no-ui          # build database, 6 charts and the Excel rep
 |---|--------|--------------|
 | 1 | Load / refresh data | Load any CSV with the configured columns → clean → store in SQLite; shows the cleaning report |
 | 2 | Dataset overview | Records, units, members, items, baskets, date range, averages, graph size |
-| 3 | View cleaned records | Page through every basket line |
-| 4 | Search & filter | Member, item text, date range, year, month, min/max basket size (combined with AND); export the result to CSV |
+| 3 | View & search records (SQL) | SQL search by member, item text and date range, shown page by page |
+| 4 | Filter & analyse | Member, item text, date range, year, month, min/max basket size (combined with AND); summary and CSV export |
 | 5 | Manage baskets | View, add basket, add item, change quantity, change date, remove item, delete basket |
 | 6 | Item & member insights | Most/least purchased items, most active members, purchases per member, common pairs, "also bought" |
 | 7 | Trends & basket sizes | Monthly, day-of-week and busiest days; basket size distribution and statistics |
-| 8 | Recommendations | Graph algorithms: top-k recommendations (heap), strongest pairs, centrality, BFS related items |
+| 8 | Recommendations | Graph algorithms: top-k recommendations (heap) ranked by lift / confidence / count, strongest pairs, centrality, BFS related items |
 | 9 | Run SQL queries | Six example queries, or your own query (read-only: writes are blocked) |
 | 10 | Create charts | Six PNG charts in `outputs/charts/`, opened in your viewer |
 | 11 | Export reports | Full Excel report (one sheet per analysis), filtered CSV, all records CSV |
@@ -56,7 +56,7 @@ Type `b` at any prompt to go back to the main menu. Every action is logged to
 ## Test
 
 ```bash
-pytest                 # 211 tests
+pytest                 # 228 tests
 pytest --cov           # with coverage report
 ```
 
@@ -81,6 +81,14 @@ The file is validated at start-up; an invalid value stops the app with a clear m
 Layered: each layer only calls the layer below it. `src/app.py` creates every
 component once and connects them; the UI only talks to that object.
 
+Object-oriented design: one class per responsibility, objects composed through
+their constructors (dependency injection), an exception hierarchy
+(`BasketAppError` → `ConfigError` / `DataValidationError` / `DatabaseError`),
+and polymorphism through the Strategy pattern: `RankingStrategy` is an abstract
+base class with `LiftRanking`, `ConfidenceRanking` and `CountRanking`
+subclasses, so the graph ranks recommendations without knowing which rule it
+was given.
+
 ```
 ui            menu: input, validation messages, display
  └── services / algorithms   analytics (pandas), co-occurrence graph, charts, exports
@@ -102,8 +110,8 @@ core (config, logging, exceptions) and data (loading, cleaning) support all laye
 │   ├── data/                    data_loader, data_cleaner
 │   ├── db/                      database_manager, basket_repository, schema/*.sql
 │   ├── services/                basket_analytics, visualisation_service, report_exporter
-│   ├── algorithms/              cooccurrence_graph (data structure + algorithms)
-│   └── ui/                      user_interface (menu)
+│   ├── algorithms/              cooccurrence_graph (data structure + algorithms), ranking
+│   └── ui/                      console_io (prompts, tables), user_interface (screens)
 ├── tests/                       one test file per module + fixtures
 └── outputs/                     charts/, exports/, logs/ (generated)
 ```

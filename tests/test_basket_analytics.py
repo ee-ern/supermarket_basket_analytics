@@ -63,7 +63,9 @@ def test_bottom_items(analytics) -> None:
 
 
 def test_item_ranking_matches_sql(analytics) -> None:
-    sql = analytics.repository.item_frequencies(limit=100)
+    sql = analytics.repository.db.query(
+        "SELECT i.item_name, COUNT(*) AS baskets, SUM(bi.quantity) AS total_quantity "
+        "FROM basket_items AS bi JOIN items AS i ON i.item_id = bi.item_id GROUP BY i.item_id")
     pandas = analytics.item_frequencies().set_index("item_name")
     for row in sql:
         assert pandas.loc[row["item_name"], "baskets"] == row["baskets"]
@@ -101,7 +103,9 @@ def test_monthly_activity(analytics) -> None:
 
 
 def test_monthly_activity_matches_sql(analytics) -> None:
-    sql = {row["month"]: row["baskets"] for row in analytics.repository.monthly_basket_counts()}
+    sql = {row["month"]: row["baskets"] for row in analytics.repository.db.query(
+        "SELECT strftime('%Y-%m', purchase_date) AS month, COUNT(*) AS baskets "
+        "FROM baskets GROUP BY month")}
     pandas = dict(zip(analytics.monthly_activity()["month"],
                       analytics.monthly_activity()["baskets"], strict=True))
     assert pandas == sql
@@ -192,7 +196,8 @@ def test_invalid_filters_rejected(analytics, criteria) -> None:
 def test_filter_describe() -> None:
     assert BasketFilter().describe() == "no filters"
     assert BasketFilter(member_id=1, month=3).describe() == "member_id=1, month=3"
-    assert BasketFilter().is_empty() and not BasketFilter(year=2015).is_empty()
+    assert BasketFilter().active() == {}
+    assert BasketFilter(year=2015, item="").active() == {"year": 2015}
 
 
 # ================================================================= refresh
