@@ -14,6 +14,8 @@ from src.core.config_manager import ConfigError, ConfigManager  # noqa: E402
 from src.core.exceptions import BasketAppError  # noqa: E402
 from src.data.data_cleaner import DataCleaner  # noqa: E402
 from src.data.data_loader import DataLoader  # noqa: E402
+from src.db.basket_repository import BasketRepository  # noqa: E402
+from src.db.database_manager import DatabaseManager  # noqa: E402
 
 
 def main() -> int:
@@ -42,12 +44,30 @@ def main() -> int:
     result.report.name_mapping_frame().to_csv(mapping_path, index=False)
     logger.log_action("clean_dataset", rows=len(result.data), output=str(cleaned_path))
 
+    # Build the SQLite database from the cleaned data.
+    db = DatabaseManager.from_config(config)
+    try:
+        db.initialise_schema()
+        counts = BasketRepository(db).load_cleaned_data(result.data)
+    except BasketAppError as exc:
+        logger.error(str(exc))
+        print(f"ERROR: {exc}")
+        return 1
+    finally:
+        db.close()
+    logger.log_action("load_database", **counts)
+
     print("Cleaning report")
     print("-" * 62)
     for line in result.report.summary_lines():
         print(line)
     print("-" * 62)
+    print("Database tables")
+    for table, count in counts.items():
+        print(f"  {table:<20}{count:>10,}")
+    print("-" * 62)
     print(f"Cleaned data:      {cleaned_path}")
+    print(f"Database:          {config.path('database')}")
     print(f"Name mapping:      {mapping_path}")
     print(f"Activity log:      {config.path('log_file')}")
     logger.log_action("app_exit")
