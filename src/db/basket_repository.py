@@ -25,6 +25,44 @@ _LINES_SELECT = """
 """
 
 
+# Ready-made queries offered by the "Run SQL queries" menu (read-only).
+# They are also the project's example SQL deliverable: each shows a different technique.
+EXAMPLE_QUERIES: dict[str, str] = {
+    "Baskets and units per year (GROUP BY on a date part)": """
+        SELECT strftime('%Y', b.purchase_date) AS year,
+               COUNT(DISTINCT b.basket_id)     AS baskets,
+               SUM(bi.quantity)                AS units
+        FROM baskets AS b JOIN basket_items AS bi ON bi.basket_id = b.basket_id
+        GROUP BY year ORDER BY year""",
+    "Top 10 items by baskets (JOIN + GROUP BY + ORDER BY + LIMIT)": """
+        SELECT i.item_name, COUNT(*) AS baskets, SUM(bi.quantity) AS units
+        FROM basket_items AS bi JOIN items AS i ON i.item_id = bi.item_id
+        GROUP BY i.item_id ORDER BY baskets DESC LIMIT 10""",
+    "Members with more baskets than average (sub-query in HAVING)": """
+        SELECT member_id, COUNT(*) AS baskets
+        FROM baskets GROUP BY member_id
+        HAVING COUNT(*) > (SELECT AVG(n) FROM
+                           (SELECT COUNT(*) AS n FROM baskets GROUP BY member_id))
+        ORDER BY baskets DESC, member_id LIMIT 20""",
+    "Average basket size per month (nested aggregation)": """
+        SELECT strftime('%Y-%m', b.purchase_date) AS month,
+               ROUND(AVG(s.items), 2)             AS avg_items_per_basket
+        FROM baskets AS b
+        JOIN (SELECT basket_id, COUNT(*) AS items FROM basket_items GROUP BY basket_id) AS s
+             ON s.basket_id = b.basket_id
+        GROUP BY month ORDER BY month""",
+    "Busiest 10 days (date ranking)": """
+        SELECT purchase_date, COUNT(*) AS baskets
+        FROM baskets GROUP BY purchase_date ORDER BY baskets DESC, purchase_date LIMIT 10""",
+    "Items bought by only one member (rare items)": """
+        SELECT i.item_name, COUNT(DISTINCT b.member_id) AS members
+        FROM basket_items AS bi
+        JOIN items AS i   ON i.item_id = bi.item_id
+        JOIN baskets AS b ON b.basket_id = bi.basket_id
+        GROUP BY i.item_id HAVING members = 1 ORDER BY i.item_name""",
+}
+
+
 class BasketRepository:
     """The only class that writes SQL about baskets (the repository pattern).
 
@@ -282,23 +320,32 @@ class BasketRepository:
             "       (SELECT COALESCE(SUM(quantity), 0) FROM basket_items) AS total_quantity")[0]
         return dict(row)
 
-    def item_frequencies(self, limit: int = 10, ascending: bool = False) -> list[sqlite3.Row]:
-        """Items ranked by how many baskets contain them (most or least popular)."""
+    def _limit_clause(self, limit: int | None) -> tuple[str, tuple[int, ...]]:
+        """' LIMIT ?' and its parameter, or nothing when limit is None (all rows)."""
+        if limit is None:
+            return "", ()
+        return " LIMIT ?", (self._positive_int(limit, "Limit"),)
+
+    def item_frequencies(self, limit: int | None = None,
+                         ascending: bool = False) -> list[sqlite3.Row]:
+        """Items ranked by how many baskets contain them (all items unless limited)."""
         order = "ASC" if ascending else "DESC"          # chosen from two fixed words
+        limit_sql, limit_params = self._limit_clause(limit)
         return self.db.query(
             "SELECT i.item_name, COUNT(*) AS baskets, SUM(bi.quantity) AS total_quantity "
             "FROM basket_items AS bi JOIN items AS i ON i.item_id = bi.item_id "
-            f"GROUP BY i.item_id ORDER BY baskets {order}, i.item_name LIMIT ?",
-            (self._positive_int(limit, "Limit"),))
+            f"GROUP BY i.item_id ORDER BY baskets {order}, i.item_name{limit_sql}",
+            limit_params)
 
-    def member_activity(self, limit: int = 10) -> list[sqlite3.Row]:
-        """Most active members: baskets and total items bought."""
+    def member_activity(self, limit: int | None = None) -> list[sqlite3.Row]:
+        """Members ranked by baskets, then units bought (all members unless limited)."""
+        limit_sql, limit_params = self._limit_clause(limit)
         return self.db.query(
             "SELECT b.member_id, COUNT(DISTINCT b.basket_id) AS baskets, "
             "       SUM(bi.quantity) AS total_quantity "
             "FROM baskets AS b JOIN basket_items AS bi ON bi.basket_id = b.basket_id "
-            "GROUP BY b.member_id ORDER BY baskets DESC, total_quantity DESC, b.member_id "
-            "LIMIT ?", (self._positive_int(limit, "Limit"),))
+            "GROUP BY b.member_id ORDER BY baskets DESC, total_quantity DESC, b.member_id"
+            f"{limit_sql}", limit_params)
 
     def monthly_basket_counts(self) -> list[sqlite3.Row]:
         """Number of baskets per calendar month ('YYYY-MM')."""
@@ -313,11 +360,13 @@ class BasketRepository:
             "    SELECT basket_id, COUNT(*) AS basket_size FROM basket_items GROUP BY basket_id"
             ") GROUP BY basket_size ORDER BY basket_size")
 
-    def item_pairs(self, limit: int = 10, min_count: int = 1) -> list[sqlite3.Row]:
-        """Most common pairs of items bought in the same basket (self-join).
+    def item_pairs(self, limit: int | None = None, min_count: int = 1) -> list[sqlite3.Row]:
+        """Pairs of items bought in the same basket, most common first (self-join).
 
         a.item_id < b.item_id counts each pair once, not as (A,B) and (B,A).
+        min_count = 1 keeps every pair; all pairs are returned unless limited.
         """
+        limit_sql, limit_params = self._limit_clause(limit)
         return self.db.query(
             "SELECT ia.item_name AS item_a, ib.item_name AS item_b, COUNT(*) AS baskets "
             "FROM basket_items AS a "
@@ -325,8 +374,8 @@ class BasketRepository:
             "JOIN items AS ia ON ia.item_id = a.item_id "
             "JOIN items AS ib ON ib.item_id = b.item_id "
             "GROUP BY a.item_id, b.item_id HAVING COUNT(*) >= ? "
-            "ORDER BY baskets DESC, item_a, item_b LIMIT ?",
-            (int(min_count), self._positive_int(limit, "Limit")))
+            f"ORDER BY baskets DESC, item_a, item_b{limit_sql}",
+            (self._positive_int(min_count, "Minimum count"), *limit_params))
 
     # ================================================== user-written SQL (menu)
     def run_read_only_query(self, sql: str) -> list[sqlite3.Row]:

@@ -11,14 +11,13 @@ from src.data.data_cleaner import DataCleaner
 from src.data.data_loader import DataLoader
 from src.db.basket_repository import BasketRepository
 from src.db.database_manager import DatabaseManager
-
-REQUIRED = ["Member_number", "Date", "itemDescription"]
+from tests.helpers import REQUIRED, make_cleaner
 
 
 @pytest.fixture
 def cleaned_sample(sample_csv_path: Path) -> pd.DataFrame:
     raw = DataLoader(sample_csv_path, REQUIRED).load()
-    return DataCleaner("%d-%m-%Y", "aggregate_quantity").clean(raw).data
+    return make_cleaner().clean(raw).data
 
 
 @pytest.fixture
@@ -63,7 +62,7 @@ def test_load_twice_replaces_rather_than_duplicates(repo, cleaned_sample) -> Non
 
 def test_load_keep_policy_data_merges_repeats(empty_repo, sample_csv_path, sample_expected) -> None:
     raw = DataLoader(sample_csv_path, REQUIRED).load()
-    kept = DataCleaner("%d-%m-%Y", "keep").clean(raw).data       # repeated rows left in
+    kept = make_cleaner("keep").clean(raw).data       # repeated rows left in
     empty_repo.load_cleaned_data(kept)
     assert empty_repo.summary_counts()["total_quantity"] == sample_expected["total_quantity"]
 

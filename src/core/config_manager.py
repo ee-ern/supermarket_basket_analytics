@@ -14,12 +14,13 @@ DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 
 VALID_DUPLICATE_POLICIES = {"aggregate_quantity", "drop", "keep"}
 VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+COLUMN_ROLES = ("member", "date", "item")   # fields every basket dataset must provide
 
 # Section -> keys that must be present for the application to run.
 REQUIRED_KEYS: dict[str, set[str]] = {
     "paths": {"raw_data", "processed_data", "database", "schema_dir", "charts_dir",
               "exports_dir", "log_file"},
-    "dataset": {"required_columns"},
+    "dataset": {"columns"},
     "cleaning": {"date_format", "duplicate_policy"},
     "analytics": {"top_k", "min_cooccurrence_count"},
     "logging": {"level", "console_level", "max_bytes", "backup_count"},
@@ -75,15 +76,21 @@ class ConfigManager:
             if level not in VALID_LOG_LEVELS:
                 raise ConfigError(f"Invalid logging.{key} '{level}'.")
 
-        for section, key in (("analytics", "top_k"), ("analytics", "min_cooccurrence_count"),
-                             ("logging", "max_bytes"), ("logging", "backup_count")):
+        for section, key, minimum in (("analytics", "top_k", 1),
+                                      ("analytics", "min_cooccurrence_count", 1),
+                                      ("logging", "max_bytes", 0),
+                                      ("logging", "backup_count", 0)):
             value = self.get(section, key)
-            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-                raise ConfigError(f"{section}.{key} must be a non-negative integer.")
+            if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+                raise ConfigError(f"{section}.{key} must be a whole number >= {minimum}.")
 
-        columns = self.get("dataset", "required_columns")
-        if not isinstance(columns, list) or not columns:
-            raise ConfigError("dataset.required_columns must be a non-empty list.")
+        columns = self.get("dataset", "columns")
+        if not isinstance(columns, dict) or set(columns) != set(COLUMN_ROLES):
+            raise ConfigError(f"dataset.columns must map exactly {list(COLUMN_ROLES)} "
+                              "to CSV header names.")
+        names = [str(name).strip() for name in columns.values()]
+        if any(not name for name in names) or len(set(names)) != len(names):
+            raise ConfigError("dataset.columns must give three different, non-empty names.")
 
     # ---------------------------------------------------------------- accessors
     def get(self, section: str, key: str) -> Any:
@@ -114,9 +121,20 @@ class ConfigManager:
         return self.get("cleaning", "duplicate_policy")
 
     @property
+    def column_map(self) -> dict[str, str]:
+        """{'member': <CSV header>, 'date': <CSV header>, 'item': <CSV header>}."""
+        columns = self.get("dataset", "columns")
+        return {role: str(columns[role]).strip() for role in COLUMN_ROLES}
+
+    @property
     def required_columns(self) -> list[str]:
-        return list(self.get("dataset", "required_columns"))
+        """The CSV headers the loader must find, in member, date, item order."""
+        return list(self.column_map.values())
 
     @property
     def top_k(self) -> int:
         return self.get("analytics", "top_k")
+
+    @property
+    def min_cooccurrence_count(self) -> int:
+        return self.get("analytics", "min_cooccurrence_count")

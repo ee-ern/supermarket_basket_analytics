@@ -11,22 +11,26 @@ paths:
   log_file: "outputs/logs/activity.log"
 
 dataset:
-  required_columns: ["Member_number", "Date", "itemDescription"]
+  # Which CSV header holds each field. To load a file with different headers,
+  # change the names on the right; the rest of the system uses the left side.
+  columns:
+    member: "Member_number"
+    date: "Date"
+    item: "itemDescription"
 
 cleaning:
   date_format: "%d-%m-%Y"
-  # Repeated (Member_number, Date, itemDescription) rows (759 in the raw data)
-  # may be duplicate entries OR genuine multiple purchases. The dataset cannot
-  # tell these apart, so the default keeps the information by collapsing them
-  # into one row with a quantity count.
+  # Repeated member-date-item rows may be duplicate entries OR genuine
+  # multiple purchases. The data cannot tell these apart, so the default keeps
+  # the information by collapsing them into one row with a quantity count.
   #   aggregate_quantity -> one row per member-date-item, plus a quantity column
   #   drop               -> keep the first occurrence only
   #   keep               -> leave the repeated rows untouched
   duplicate_policy: "aggregate_quantity"
 
 analytics:
-  top_k: 10
-  min_cooccurrence_count: 2
+  top_k: 10                  # default number of results in rankings (top items, etc.)
+  min_cooccurrence_count: 2  # ignore item pairs seen together in fewer baskets
 
 logging:
   level: "INFO"           # DEBUG, INFO, WARNING, ERROR, CRITICAL

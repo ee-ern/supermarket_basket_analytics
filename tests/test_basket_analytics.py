@@ -15,19 +15,17 @@ import pandas as pd
 import pytest
 
 from src.core.exceptions import DataValidationError
-from src.data.data_cleaner import DataCleaner
 from src.data.data_loader import DataLoader
 from src.db.basket_repository import BasketRepository
 from src.db.database_manager import DatabaseManager
 from src.services.basket_analytics import BasketAnalytics, BasketFilter
-
-REQUIRED = ["Member_number", "Date", "itemDescription"]
+from tests.helpers import REQUIRED, make_cleaner
 
 
 @pytest.fixture
 def analytics(sample_csv_path: Path):
     raw = DataLoader(sample_csv_path, REQUIRED).load()
-    cleaned = DataCleaner("%d-%m-%Y", "aggregate_quantity").clean(raw).data
+    cleaned = make_cleaner().clean(raw).data
     db = DatabaseManager(":memory:")
     db.initialise_schema()
     repo = BasketRepository(db)
@@ -179,7 +177,8 @@ def test_filter_summary(analytics) -> None:
 
 @pytest.mark.parametrize("criteria", [
     BasketFilter(month=13),
-    BasketFilter(year=15),
+    BasketFilter(year=0),
+    BasketFilter(month="3"),                               # text, not a number
     BasketFilter(min_size=0),
     BasketFilter(min_size=4, max_size=2),
     BasketFilter(date_from="2015-05-01", date_to="2015-01-01"),
@@ -197,13 +196,19 @@ def test_filter_describe() -> None:
 
 
 # ================================================================= refresh
-def test_refresh_sees_new_records(analytics) -> None:
+def test_analytics_follows_database_changes_automatically(analytics) -> None:
     basket_id = analytics.repository.add_basket(2000, "2015-06-01")
     analytics.repository.add_item(basket_id, "soda", 3)
-    assert analytics.overview()["baskets"] == 6             # not refreshed yet
-    analytics.refresh()
-    assert analytics.overview()["baskets"] == 7
+    assert analytics.overview()["baskets"] == 7             # no manual refresh needed
     assert analytics.overview()["total_quantity"] == 18
+    analytics.repository.delete_basket(basket_id)
+    assert analytics.overview()["baskets"] == 6
+
+
+def test_available_range_comes_from_the_data(analytics) -> None:
+    coverage = analytics.available_range()
+    assert coverage["years"] == [2015]
+    assert coverage["months"] == ["2015-01", "2015-02", "2015-03", "2015-04"]
 
 
 def test_empty_database_overview() -> None:

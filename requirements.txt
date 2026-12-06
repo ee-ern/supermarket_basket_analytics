@@ -3,5 +3,6 @@ matplotlib
 networkx
 PyYAML
 openpyxl
+rich
 pytest
 pytest-cov

@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from src.core.activity_logger import ActivityLogger
+from src.core.config_manager import ConfigManager
 from src.core.exceptions import DataValidationError
 from src.data.data_cleaner import DataCleaner
 from src.db.basket_repository import BasketRepository
@@ -45,23 +46,50 @@ class BasketFilter:
 
 
 class BasketAnalytics:
-    """Answers the brief's analytical questions from the data in the database.
+    """Answers the brief's analytical questions from whatever is in the database.
 
-    It reads every basket line once through the repository (lines_frame) and
-    works on that DataFrame with pandas, which is fast for 38,000 rows. Call
-    refresh() after records are added, changed or deleted.
+    Nothing here assumes a particular dataset: items, members, dates and years
+    are all read from the data, and ranking sizes come from config.yaml.
+
+    It reads every basket line through the repository (lines_frame) and works
+    on that DataFrame with pandas. The data reloads itself automatically
+    whenever the database has changed (records added, edited, deleted or
+    reloaded), so results always match what is stored.
     Every method returns a DataFrame or dict, ready for the CLI, charts or export.
     """
 
-    def __init__(self, repository: BasketRepository) -> None:
+    def __init__(self, repository: BasketRepository, default_n: int | None = None,
+                 min_pair_count: int = 1) -> None:
+        """default_n: rows returned by rankings when no n is given (None = all rows).
+        min_pair_count: pairs seen in fewer baskets are ignored (1 = keep all)."""
         self.repository = repository
-        self.lines = pd.DataFrame()
+        self.default_n = default_n
+        self.min_pair_count = min_pair_count
+        self._lines = pd.DataFrame()
+        self._loaded_at_change: int | None = None
         self.refresh()
+
+    @classmethod
+    def from_config(cls, repository: BasketRepository, config: ConfigManager) -> BasketAnalytics:
+        return cls(repository, default_n=config.top_k,
+                   min_pair_count=config.min_cooccurrence_count)
+
+    def _change_counter(self) -> int:
+        # SQLite counts every row inserted, updated or deleted on this connection.
+        return self.repository.db.connection.total_changes
 
     def refresh(self) -> None:
         """Reload all basket lines from the database."""
-        self.lines = self.repository.lines_frame()
-        logger.info("Loaded %s basket lines for analysis", len(self.lines))
+        self._lines = self.repository.lines_frame()
+        self._loaded_at_change = self._change_counter()
+        logger.info("Loaded %s basket lines for analysis", len(self._lines))
+
+    @property
+    def lines(self) -> pd.DataFrame:
+        """All basket lines, reloaded first if the database has changed."""
+        if self._loaded_at_change != self._change_counter():
+            self.refresh()
+        return self._lines
 
     # ------------------------------------------------------------- helpers
     def _basket_sizes(self, lines: pd.DataFrame | None = None) -> pd.Series:
@@ -69,11 +97,28 @@ class BasketAnalytics:
         data = self.lines if lines is None else lines
         return data.groupby("basket_id")["item_name"].nunique()
 
-    @staticmethod
-    def _limit(n: int) -> int:
+    def _head(self, table: pd.DataFrame, n: int | None) -> pd.DataFrame:
+        """First n rows (n, else the configured default, else all rows)."""
+        n = self.default_n if n is None else n
+        if n is None:
+            return table.reset_index(drop=True)
         if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
             raise DataValidationError(f"Number of results must be a positive whole number: {n}")
-        return n
+        return table.head(n).reset_index(drop=True)
+
+    # ======================================================== data coverage
+    def available_range(self) -> dict[str, Any]:
+        """What the database currently holds: date span, years and months present.
+
+        The CLI shows this so users can choose sensible filter values for
+        whatever data is loaded.
+        """
+        if self.lines.empty:
+            return {"first_date": None, "last_date": None, "years": [], "months": []}
+        dates = self.lines["purchase_date"]
+        return {"first_date": dates.min().date(), "last_date": dates.max().date(),
+                "years": sorted(int(year) for year in dates.dt.year.unique()),
+                "months": sorted(dates.dt.to_period("M").astype(str).unique())}
 
     # ============================================================ overview
     def overview(self) -> dict[str, Any]:
@@ -106,17 +151,15 @@ class BasketAnalytics:
                                      / max(self.lines["basket_id"].nunique(), 1)).round(2)
         return table
 
-    def top_items(self, n: int = 10) -> pd.DataFrame:
+    def top_items(self, n: int | None = None) -> pd.DataFrame:
         """Most frequently purchased items (by number of baskets)."""
-        return (self.item_frequencies()
-                .sort_values(["baskets", "item_name"], ascending=[False, True])
-                .head(self._limit(n)).reset_index(drop=True))
+        return self._head(self.item_frequencies()
+                          .sort_values(["baskets", "item_name"], ascending=[False, True]), n)
 
-    def bottom_items(self, n: int = 10) -> pd.DataFrame:
+    def bottom_items(self, n: int | None = None) -> pd.DataFrame:
         """Least frequently purchased items (by number of baskets)."""
-        return (self.item_frequencies()
-                .sort_values(["baskets", "item_name"], ascending=[True, True])
-                .head(self._limit(n)).reset_index(drop=True))
+        return self._head(self.item_frequencies()
+                          .sort_values(["baskets", "item_name"], ascending=[True, True]), n)
 
     # ============================================================= members
     def purchases_per_member(self) -> pd.DataFrame:
@@ -130,8 +173,8 @@ class BasketAnalytics:
                              ascending=[False, False, True])
                 .reset_index(drop=True))
 
-    def most_active_members(self, n: int = 10) -> pd.DataFrame:
-        return self.purchases_per_member().head(self._limit(n))
+    def most_active_members(self, n: int | None = None) -> pd.DataFrame:
+        return self._head(self.purchases_per_member(), n)
 
     def member_purchase_summary(self) -> dict[str, float]:
         """Spread of baskets per member (mean, median, min, max)."""
@@ -179,13 +222,14 @@ class BasketAnalytics:
                 "max": int(sizes.max())}
 
     # ======================================================= relationships
-    def common_pairs(self, n: int = 10, min_count: int = 1) -> pd.DataFrame:
+    def common_pairs(self, n: int | None = None, min_count: int | None = None) -> pd.DataFrame:
         """Most common item pairs, computed in SQL by the repository (self-join)."""
-        rows = self.repository.item_pairs(limit=self._limit(n), min_count=min_count)
-        return pd.DataFrame([dict(row) for row in rows],
-                            columns=["item_a", "item_b", "baskets"])
+        rows = self.repository.item_pairs(
+            min_count=self.min_pair_count if min_count is None else min_count)
+        table = pd.DataFrame([dict(row) for row in rows], columns=["item_a", "item_b", "baskets"])
+        return self._head(table, n)
 
-    def also_bought(self, item: str, n: int = 10) -> pd.DataFrame:
+    def also_bought(self, item: str, n: int | None = None) -> pd.DataFrame:
         """"Customers who bought X also bought ..." with confidence.
 
         confidence = baskets with X and Y / baskets with X
@@ -201,8 +245,8 @@ class BasketAnalytics:
         table = (together.groupby("item_name")["basket_id"].nunique()
                  .rename("baskets_together").reset_index())
         table["confidence"] = (table["baskets_together"] / len(baskets_with_item)).round(4)
-        return (table.sort_values(["baskets_together", "item_name"], ascending=[False, True])
-                .head(self._limit(n)).reset_index(drop=True))
+        return self._head(table.sort_values(["baskets_together", "item_name"],
+                                            ascending=[False, True]), n)
 
     # ============================================================= filters
     def filter(self, criteria: BasketFilter) -> pd.DataFrame:
@@ -247,10 +291,14 @@ class BasketAnalytics:
                 raise DataValidationError("Start date is after end date.")
 
         check_dates()
+        for label in ("member_id", "year", "month", "min_size", "max_size"):
+            value = getattr(criteria, label)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+                raise DataValidationError(f"{label} must be a whole number, got {value!r}.")
+        if criteria.year is not None and criteria.year < 1:
+            raise DataValidationError(f"Year must be positive, got {criteria.year}.")
         if criteria.month is not None and not 1 <= criteria.month <= 12:
             raise DataValidationError(f"Month must be 1-12, got {criteria.month}.")
-        if criteria.year is not None and not 1900 <= criteria.year <= 2100:
-            raise DataValidationError(f"Year looks wrong: {criteria.year}.")
         for label in ("min_size", "max_size"):
             value = getattr(criteria, label)
             if value is not None and value < 1:

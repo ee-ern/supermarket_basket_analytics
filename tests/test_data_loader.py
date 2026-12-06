@@ -6,8 +6,7 @@ import pytest
 
 from src.core.exceptions import DataValidationError
 from src.data.data_loader import DataLoader
-
-REQUIRED = ["Member_number", "Date", "itemDescription"]
+from tests.helpers import REQUIRED
 
 
 def test_loads_sample_csv(sample_csv_path: Path, sample_expected: dict) -> None:

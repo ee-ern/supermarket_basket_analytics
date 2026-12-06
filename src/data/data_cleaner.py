@@ -14,8 +14,10 @@ from src.core.exceptions import DataValidationError
 if TYPE_CHECKING:
     from src.core.config_manager import ConfigManager
 
-RAW_MEMBER, RAW_DATE, RAW_ITEM = "Member_number", "Date", "itemDescription"
-RAW_COLUMNS = [RAW_MEMBER, RAW_DATE, RAW_ITEM]
+# Internal names for the three raw fields. The real CSV headers come from
+# config.yaml (dataset.columns) and are renamed to these at the start of clean().
+RAW_MEMBER, RAW_DATE, RAW_ITEM = "raw_member", "raw_date", "raw_item"
+ROLE_TO_RAW = {"member": RAW_MEMBER, "date": RAW_DATE, "item": RAW_ITEM}
 
 # Columns of the cleaned dataset, in order.
 CLEAN_COLUMNS = ["basket_id", "member_number", "purchase_date", "item", "quantity"]
@@ -55,12 +57,12 @@ class CleaningReport:
     last_date: pd.Timestamp | None = None
     name_mapping: dict[str, str] = field(default_factory=dict)
 
-    def summary_lines(self) -> list[str]:
-        """Human-readable lines for the CLI and the log."""
+    def summary_rows(self) -> list[tuple[str, str]]:
+        """(step, value) pairs, used for the printed report, the UI and Excel export."""
         def date_text(value: pd.Timestamp | None) -> str:
             return value.strftime("%d-%m-%Y") if value is not None else "n/a"
 
-        rows: list[tuple[str, str]] = [
+        return [
             ("Raw rows", f"{self.raw_rows:,}"),
             ("Missing values dropped", f"{self.missing_values_dropped:,}"),
             ("Invalid member numbers dropped", f"{self.invalid_members_dropped:,}"),
@@ -76,7 +78,10 @@ class CleaningReport:
             ("Single-item baskets", f"{self.single_item_baskets:,}"),
             ("Date range", f"{date_text(self.first_date)} to {date_text(self.last_date)}"),
         ]
-        return [f"{label:<38}{value:>24}" for label, value in rows]
+
+    def summary_lines(self) -> list[str]:
+        """Aligned text lines for the terminal and the log."""
+        return [f"{label:<38}{value:>24}" for label, value in self.summary_rows()]
 
     def name_mapping_frame(self) -> pd.DataFrame:
         """Original -> cleaned item names, for export as cleaning evidence."""
@@ -106,20 +111,25 @@ class DataCleaner:
     the same item.
     """
 
-    def __init__(self, date_format: str = "%d-%m-%Y",
-                 duplicate_policy: str = "aggregate_quantity") -> None:
+    def __init__(self, date_format: str, duplicate_policy: str,
+                 columns: dict[str, str]) -> None:
+        """columns maps each field to its CSV header, e.g. {'member': 'Member_number',
+        'date': 'Date', 'item': 'itemDescription'} (from config.yaml)."""
         if duplicate_policy not in DUPLICATE_POLICIES:
             raise DataValidationError(
                 f"Unknown duplicate policy '{duplicate_policy}'. "
                 f"Choose one of {list(DUPLICATE_POLICIES)}."
             )
+        if set(columns) != set(ROLE_TO_RAW):
+            raise DataValidationError(f"columns must map exactly {sorted(ROLE_TO_RAW)}.")
         self.date_format = date_format
         self.duplicate_policy = duplicate_policy
+        self.columns = dict(columns)
         self._log = ActivityLogger.get_logger("DataCleaner")
 
     @classmethod
     def from_config(cls, config: ConfigManager) -> DataCleaner:
-        return cls(config.date_format, config.duplicate_policy)
+        return cls(config.date_format, config.duplicate_policy, config.column_map)
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -133,11 +143,14 @@ class DataCleaner:
 
     # --------------------------------------------------------------------- main
     def clean(self, raw: pd.DataFrame) -> CleaningResult:
-        missing = [column for column in RAW_COLUMNS if column not in raw.columns]
+        headers = [self.columns[role] for role in ROLE_TO_RAW]
+        missing = [column for column in headers if column not in raw.columns]
         if missing:
             raise DataValidationError(f"Cannot clean: missing column(s) {missing}")
 
-        df = raw[RAW_COLUMNS].copy()          # never modify the caller's data
+        # Copy (never modify the caller's data) and switch to internal names.
+        df = raw[headers].rename(columns={self.columns[role]: internal
+                                          for role, internal in ROLE_TO_RAW.items()})
         report = CleaningReport(duplicate_policy=self.duplicate_policy, raw_rows=len(df))
         report.unique_items_before = df[RAW_ITEM].dropna().nunique()
 

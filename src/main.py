@@ -1,7 +1,14 @@
-"""Main entry point for the supermarket basket system."""
+"""Entry point.
+
+    python src/main.py                 start the interactive menu
+    python src/main.py --reload        reload the CSV from config.yaml, then start the menu
+    python src/main.py --data FILE     load another CSV (same columns), then start the menu
+    python src/main.py --no-ui         run the pipeline, create charts + Excel report, exit
+"""
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -9,68 +16,58 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.core.activity_logger import ActivityLogger  # noqa: E402
-from src.core.config_manager import ConfigError, ConfigManager  # noqa: E402
+from src.app import BasketApp  # noqa: E402
 from src.core.exceptions import BasketAppError  # noqa: E402
-from src.data.data_cleaner import DataCleaner  # noqa: E402
-from src.data.data_loader import DataLoader  # noqa: E402
-from src.db.basket_repository import BasketRepository  # noqa: E402
-from src.db.database_manager import DatabaseManager  # noqa: E402
 
 
-def main() -> int:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Supermarket basket analytics system")
+    parser.add_argument("--data", type=Path, help="CSV file to load (default: config.yaml)")
+    parser.add_argument("--reload", action="store_true",
+                        help="reload the CSV into the database before starting")
+    parser.add_argument("--no-ui", action="store_true",
+                        help="run the pipeline, create charts and the Excel report, then exit")
+    return parser.parse_args(argv)
+
+
+def run_batch(app: BasketApp) -> None:
+    """Non-interactive run: everything the menu can produce, in one go."""
+    result = None if app.has_data() else app.load_dataset()   # load only if empty
+    if result is not None:
+        print("\n".join(result.report.summary_lines()))
+    for table, count in app.db.table_counts().items():
+        print(f"  {table:<20}{count:>10,}")
+    charts = app.charts.create_all(app.analytics, app.graph, n=app.top_k)
+    report = app.exporter.export_full_report(app.analytics, app.graph, app.top_k,
+                                             app.min_pair_count, app.last_cleaning)
+    print(f"Charts: {charts[0].parent}  ({len(charts)} files)")
+    print(f"Excel report: {report}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     try:
-        config = ConfigManager()
-    except ConfigError as exc:
-        print(f"Configuration error: {exc}")
-        return 1
-
-    config.ensure_output_dirs()
-    logger = ActivityLogger.from_config(config)
-    logger.log_action("app_start", config=str(config.config_path))
-
-    try:
-        raw = DataLoader.from_config(config).load()
-        result = DataCleaner.from_config(config).clean(raw)
+        app = BasketApp()
     except BasketAppError as exc:
-        logger.error(str(exc))
-        print(f"ERROR: {exc}")
+        print(f"Start-up error: {exc}")
         return 1
-
-    # Save the cleaned dataset and the item-name mapping as evidence.
-    cleaned_path = config.path("processed_data")
-    result.data.to_csv(cleaned_path, index=False, date_format="%Y-%m-%d")
-    mapping_path = config.path("exports_dir") / "item_name_mapping.csv"
-    result.report.name_mapping_frame().to_csv(mapping_path, index=False)
-    logger.log_action("clean_dataset", rows=len(result.data), output=str(cleaned_path))
-
-    # Build the SQLite database from the cleaned data.
-    db = DatabaseManager.from_config(config)
+    app.logger.log_action("app_start", ui=not args.no_ui)
     try:
-        db.initialise_schema()
-        counts = BasketRepository(db).load_cleaned_data(result.data)
+        if args.data or args.reload:
+            result = app.load_dataset(args.data)
+            print("\n".join(result.report.summary_lines()))
+        if args.no_ui:
+            run_batch(app)
+        else:
+            from src.ui.user_interface import UserInterface  # needs `rich`
+            UserInterface(app).run()
     except BasketAppError as exc:
-        logger.error(str(exc))
+        app.logger.error(str(exc))
         print(f"ERROR: {exc}")
         return 1
     finally:
-        db.close()
-    logger.log_action("load_database", **counts)
-
-    print("Cleaning report")
-    print("-" * 62)
-    for line in result.report.summary_lines():
-        print(line)
-    print("-" * 62)
-    print("Database tables")
-    for table, count in counts.items():
-        print(f"  {table:<20}{count:>10,}")
-    print("-" * 62)
-    print(f"Cleaned data:      {cleaned_path}")
-    print(f"Database:          {config.path('database')}")
-    print(f"Name mapping:      {mapping_path}")
-    print(f"Activity log:      {config.path('log_file')}")
-    logger.log_action("app_exit")
+        app.logger.log_action("app_exit")
+        app.close()
     return 0
 
 

@@ -11,4 +11,4 @@ addopts = "-v"
 
 [tool.coverage.run]
 source = ["src"]
-omit = ["src/main.py", "src/ui/*"]   # interactive code is checked manually
+omit = []
