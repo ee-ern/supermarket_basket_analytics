@@ -146,3 +146,13 @@ def test_charts_and_excel_buttons(dashboard) -> None:
     next(b for b in app_test.button if b.label == "Create Excel report").click().run()
     assert len(list(config.path("charts_dir").glob("*.png"))) == 6
     assert len(list(config.path("exports_dir").glob("*.xlsx"))) == 1
+
+
+def test_user_activity_is_logged(dashboard) -> None:
+    app_test, config = dashboard
+    open_page(app_test, "Trends")
+    open_page(app_test, "Search records (SQL)")
+    next(b for b in app_test.button if b.label == "Search").click().run()
+    log = config.path("log_file").read_text(encoding="utf-8")
+    assert "ACTION open_page | page='Trends'" in log
+    assert "ACTION search_records" in log

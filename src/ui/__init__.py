@@ -1,9 +1,10 @@
-"""User interfaces: the terminal menu (here) and the web dashboard (ui/dashboard.py).
+"""The web dashboard (Streamlit). main.py starts it with `streamlit run DASHBOARD_PATH`.
 
-The dashboard is not imported here because Streamlit runs it as a script.
+dashboard.py holds the pages; web_components.py the reusable charts and tables.
 """
 
-from src.ui.console_io import BackToMenu, ConsoleIO
-from src.ui.user_interface import UserInterface
+from pathlib import Path
 
-__all__ = ["BackToMenu", "ConsoleIO", "UserInterface"]
+DASHBOARD_PATH = Path(__file__).resolve().with_name("dashboard.py")
+
+__all__ = ["DASHBOARD_PATH"]

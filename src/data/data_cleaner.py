@@ -79,10 +79,6 @@ class CleaningReport:
             ("Date range", f"{date_text(self.first_date)} to {date_text(self.last_date)}"),
         ]
 
-    def summary_lines(self) -> list[str]:
-        """Aligned text lines for the terminal and the log."""
-        return [f"{label:<38}{value:>24}" for label, value in self.summary_rows()]
-
     def name_mapping_frame(self) -> pd.DataFrame:
         """Original -> cleaned item names, for export as cleaning evidence."""
         return (pd.DataFrame(sorted(self.name_mapping.items()),
@@ -154,7 +150,7 @@ class DataCleaner:
         df = self._add_basket_ids(df)
         self._fill_summary(report, df)
         self._log.info("Cleaning complete: %s", "; ".join(
-            line.strip() for line in report.summary_lines()))
+            f"{label} {value}" for label, value in report.summary_rows()))
         return CleaningResult(data=df, report=report)
 
     # ------------------------------------------------------------------ steps

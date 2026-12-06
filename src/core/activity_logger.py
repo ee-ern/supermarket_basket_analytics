@@ -18,8 +18,8 @@ class ActivityLogger:
     """Wraps Python's logging module with one shared, configured logger.
 
     - Everything at `level` and above goes to a rotating log file.
-    - Only `console_level` and above is echoed to the terminal, so the CLI
-      menu is not cluttered with INFO messages.
+    - Only `console_level` and above is echoed to the terminal that runs the
+      dashboard, so it is not cluttered with INFO messages.
     - `log_action` records what the user did, which satisfies the
       "log user activity" extension and gives an audit trail for testing.
     """

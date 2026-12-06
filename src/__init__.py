@@ -6,7 +6,7 @@ Packages (each __init__ lists what it offers to the rest of the system):
     db          SQLite schema, connection and the repository (all SQL)
     algorithms  item co-occurrence graph and ranking strategies
     services    analytics, charts and report exports
-    ui          terminal menu and web dashboard
+    ui          web dashboard (Streamlit)
 """
 
 __version__ = "1.0.0"

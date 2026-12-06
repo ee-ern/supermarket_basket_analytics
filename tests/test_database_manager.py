@@ -82,8 +82,9 @@ def test_bad_query_raises_database_error(db) -> None:
 
 def test_file_database_is_created_on_disk(tmp_path: Path) -> None:
     path = tmp_path / "sub" / "test.db"
-    with DatabaseManager(path) as manager:
-        manager.initialise_schema()
+    manager = DatabaseManager(path)
+    manager.initialise_schema()
+    manager.close()
     assert path.is_file()
 
 

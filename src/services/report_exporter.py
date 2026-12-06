@@ -1,4 +1,4 @@
-"""Export results to CSV and to a multi-sheet Excel report."""
+"""Export every analysis to a multi-sheet Excel report."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 class ReportExporter:
-    """Writes DataFrames to timestamped files in exports_dir.
+    """Writes Excel reports to timestamped files in exports_dir.
 
     Timestamps in file names mean an export never overwrites an earlier one.
     """
@@ -39,16 +39,6 @@ class ReportExporter:
         while path.exists():                      # two exports in the same second
             path = self.exports_dir / f"{safe}_{stamp}_{counter}{suffix}"
             counter += 1
-        return path
-
-    # ------------------------------------------------------------------ CSV
-    def export_csv(self, table: pd.DataFrame, name: str) -> Path:
-        """Save one table (e.g. filtered basket lines) as CSV."""
-        if table.empty:
-            raise DataValidationError("Nothing to export: the table is empty.")
-        path = self._path(name, ".csv")
-        table.to_csv(path, index=False, date_format="%Y-%m-%d")
-        logger.info("Exported %s rows to %s", len(table), path)
         return path
 
     # ---------------------------------------------------------------- Excel

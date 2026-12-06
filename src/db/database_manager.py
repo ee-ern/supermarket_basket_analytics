@@ -74,13 +74,6 @@ class DatabaseManager:
             self._connection = None
             logger.info("Closed %s", self.db_path)
 
-    def __enter__(self) -> DatabaseManager:
-        self.connect()
-        return self
-
-    def __exit__(self, *exc_info: object) -> None:
-        self.close()
-
     # ----------------------------------------------------------------- schema
     def initialise_schema(self) -> list[str]:
         """Run every .sql file in schema_dir in name order; return the file names.

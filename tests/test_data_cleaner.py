@@ -186,8 +186,8 @@ def test_output_is_sorted_by_date_member_item(raw_sample) -> None:
 
 # --------------------------------------------------------------------- report
 def test_report_summary_lists_every_step(raw_sample) -> None:
-    lines = make_cleaner().clean(raw_sample).report.summary_lines()
-    text = "\n".join(lines)
+    rows = make_cleaner().clean(raw_sample).report.summary_rows()
+    text = "\n".join(label for label, _ in rows)
     for label in ("Raw rows", "Invalid dates", "Duplicate rows", "Baskets"):
         assert label in text
 

@@ -63,24 +63,6 @@ def test_create_all_on_empty_database(tmp_path: Path) -> None:
 
 
 # ================================================================ exports
-def test_export_csv(loaded, tmp_path: Path) -> None:
-    analytics, _, _ = loaded
-    path = ReportExporter(tmp_path).export_csv(analytics.lines, "filtered lines!")
-    assert path.name.startswith("filtered_lines_") and path.suffix == ".csv"
-    assert len(pd.read_csv(path)) == len(analytics.lines)
-
-
-def test_export_never_overwrites(loaded, tmp_path: Path) -> None:
-    analytics, _, _ = loaded
-    exporter = ReportExporter(tmp_path)
-    first = exporter.export_csv(analytics.top_items(), "top")
-    second = exporter.export_csv(analytics.top_items(), "top")
-    assert first != second and first.exists() and second.exists()
-
-
-def test_export_empty_table_rejected(tmp_path: Path) -> None:
-    with pytest.raises(DataValidationError, match="empty"):
-        ReportExporter(tmp_path).export_csv(pd.DataFrame(), "nothing")
 
 
 def test_full_excel_report(loaded, tmp_path: Path) -> None:
@@ -96,6 +78,19 @@ def test_full_excel_report(loaded, tmp_path: Path) -> None:
     assert top.loc[0, "item_name"] == "whole milk"
     cleaning_sheet = pd.read_excel(path, sheet_name="Cleaning")
     assert cleaning_sheet.loc[0, "step"] == "Raw rows"
+
+
+def test_excel_reports_never_overwrite(loaded, tmp_path: Path) -> None:
+    analytics, graph, _ = loaded
+    exporter = ReportExporter(tmp_path)
+    first = exporter.export_full_report(analytics, graph, n=5)
+    second = exporter.export_full_report(analytics, graph, n=5)
+    assert first != second and first.exists() and second.exists()
+
+
+def test_excel_with_only_empty_tables_rejected(tmp_path: Path) -> None:
+    with pytest.raises(DataValidationError, match="empty"):
+        ReportExporter(tmp_path).export_excel({"Empty": pd.DataFrame()}, "nothing")
 
 
 def test_excel_skips_empty_sheets(tmp_path: Path) -> None:

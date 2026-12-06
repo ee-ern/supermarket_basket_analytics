@@ -3,7 +3,6 @@ matplotlib
 networkx
 PyYAML
 openpyxl
-rich
 streamlit
 pytest
 pytest-cov

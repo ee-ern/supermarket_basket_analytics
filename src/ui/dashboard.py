@@ -1,10 +1,10 @@
-"""Web dashboard (Streamlit): the same system as the terminal menu, in the browser.
+"""Web dashboard (Streamlit): the system's user interface.
 
-Run with:   python src/main.py --web      (or: streamlit run src/ui/dashboard.py)
+Run with:   python src/main.py      (or: streamlit run src/ui/dashboard.py)
 
-Like the terminal UI, every page only collects input, calls a BasketApp
-component and shows the result - no SQL or analysis lives here. Pages are
-methods of Dashboard, listed once in PAGES with their icon and description.
+Every page only collects input, calls a BasketApp component and shows the
+result - no SQL or analysis lives here. Pages are methods of Dashboard,
+listed once with their icon and description.
 """
 
 from __future__ import annotations
@@ -49,9 +49,12 @@ class Page:
     render: Callable[[], None]
 
 
-@st.cache_resource
+@st.cache_resource(on_release=BasketApp.close)
 def get_app(config_path: str) -> BasketApp:
-    """One BasketApp for the whole session (Streamlit re-runs this file on every click)."""
+    """One BasketApp for the whole session (Streamlit re-runs this file on every click).
+
+    on_release closes the database connection when Streamlit drops the cached app.
+    """
     app = BasketApp(ConfigManager(config_path))
     if not app.has_data():
         app.load_dataset()
@@ -97,6 +100,9 @@ class Dashboard:
                            layout="wide")
         ui.apply_style()
         page = self.pages[self._sidebar()]
+        if st.session_state.get("last_page") != page.title:          # log each page visit once
+            st.session_state["last_page"] = page.title
+            self.app.logger.log_action("open_page", page=page.title)
         ui.page_header(page.title, page.description)
         self._show_flash()
         try:
@@ -125,6 +131,10 @@ class Dashboard:
         st.session_state["flash"] = message
         st.toast(message, icon=":material/check_circle:")
         self.app.logger.log_action(action, source="dashboard", **details)
+
+    def _logged(self, action: str, **details: object) -> Callable[[], None]:
+        """A callback that records a user action (used by download buttons)."""
+        return lambda: self.app.logger.log_action(action, source="dashboard", **details)
 
     @staticmethod
     def _show_flash() -> None:
@@ -229,7 +239,9 @@ class Dashboard:
         rows_tab, items_tab = st.tabs([":material/table: Rows", ":material/bar_chart: Top items"])
         with rows_tab:
             ui.table(result, height=420)
-            ui.csv_download(result, "filtered_basket_lines.csv", "Download these rows (CSV)")
+            ui.csv_download(result, "filtered_basket_lines.csv", "Download these rows (CSV)",
+                            on_click=self._logged("download", file="filtered_basket_lines.csv",
+                                                  criteria=criteria.describe()))
         with items_tab:
             top = (self.app.analytics.item_frequencies(result)
                    .sort_values("baskets", ascending=False).head(self.app.top_k))
@@ -485,10 +497,12 @@ class Dashboard:
             if "report_path" in st.session_state:
                 path = Path(st.session_state["report_path"])
                 st.download_button("Download report", path.read_bytes(), file_name=path.name,
-                                   icon=":material/download:")
+                                   icon=":material/download:",
+                                   on_click=self._logged("download", file=path.name))
         with data, st.container(border=True):
             st.markdown("**:material/description: All records**  \nEvery basket line as CSV.")
-            ui.csv_download(self.app.analytics.lines, "all_basket_lines.csv")
+            ui.csv_download(self.app.analytics.lines, "all_basket_lines.csv",
+                            on_click=self._logged("download", file="all_basket_lines.csv"))
         self._chart_gallery()
 
     def _create_charts(self) -> None:

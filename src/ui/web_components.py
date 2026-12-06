@@ -7,6 +7,7 @@ dashboard consistent and readable for colour-blind users.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import altair as alt
@@ -123,6 +124,9 @@ def apply_style() -> None:
     st.markdown(STYLE, unsafe_allow_html=True)
 
 
-def csv_download(frame: pd.DataFrame, file_name: str, label: str = "Download CSV") -> None:
+def csv_download(frame: pd.DataFrame, file_name: str, label: str = "Download CSV",
+                 on_click: Callable[[], None] | None = None) -> None:
+    """Download button for a table as CSV; on_click runs when it is pressed (e.g. logging)."""
     st.download_button(label, frame.to_csv(index=False).encode("utf-8"), file_name=file_name,
-                       mime="text/csv", disabled=frame.empty)
+                       mime="text/csv", disabled=frame.empty, on_click=on_click or "ignore",
+                       icon=":material/download:")
