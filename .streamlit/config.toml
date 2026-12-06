@@ -9,6 +9,9 @@ textColor = "#191919"
 font = "sans serif"
 baseRadius = "medium"
 
+[server]
+showEmailPrompt = false               # don't stop on first run to ask for an email address
+
 [client]
 toolbarMode = "minimal"               # hide developer/deploy buttons: this runs locally
 

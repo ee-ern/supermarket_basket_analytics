@@ -74,8 +74,19 @@ def test_edits_are_saved_to_disk_and_change_every_analysis(app_config) -> None:
 
 def test_main_starts_the_dashboard(monkeypatch) -> None:
     calls = []
-    monkeypatch.setattr("src.main.subprocess.call", lambda command: calls.append(command) or 0)
+    monkeypatch.setattr("src.main.subprocess.call",
+                        lambda command, cwd: calls.append((command, cwd)) or 0)
     assert main(["--server.port", "8502"]) == 0
-    assert calls[0][1:5] == ["-m", "streamlit", "run", str(DASHBOARD_PATH)]
-    assert calls[0][5:] == ["--server.port", "8502"]          # extra options passed on
+    command, cwd = calls[0]
+    assert command[1:5] == ["-m", "streamlit", "run", str(DASHBOARD_PATH)]
+    assert command[5:] == ["--server.port", "8502"]          # extra options passed on
+    assert (cwd / ".streamlit" / "config.toml").is_file()     # runs where its config is
     assert DASHBOARD_PATH.is_file()
+
+
+def test_main_ctrl_c_stops_cleanly(monkeypatch, capsys) -> None:
+    def interrupted(command, cwd):
+        raise KeyboardInterrupt
+    monkeypatch.setattr("src.main.subprocess.call", interrupted)
+    assert main([]) == 0
+    assert "Dashboard stopped" in capsys.readouterr().out

@@ -19,12 +19,23 @@ if __package__ in (None, ""):
 
 from src.ui import DASHBOARD_PATH  # noqa: E402
 
+PROJECT_ROOT = DASHBOARD_PATH.parents[2]
+
 
 def main(argv: list[str] | None = None) -> int:
-    """Run `streamlit run src/ui/dashboard.py`, forwarding any extra options."""
+    """Run `streamlit run src/ui/dashboard.py`, forwarding any extra options.
+
+    Streamlit starts in the project folder so it always finds
+    .streamlit/config.toml (theme, and no first-run email prompt), wherever
+    this command is run from. Ctrl+C stops it without an error trace.
+    """
     extra = sys.argv[1:] if argv is None else argv
-    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(DASHBOARD_PATH),
-                            *extra])
+    command = [sys.executable, "-m", "streamlit", "run", str(DASHBOARD_PATH), *extra]
+    try:
+        return subprocess.call(command, cwd=PROJECT_ROOT)
+    except KeyboardInterrupt:
+        print("\nDashboard stopped.")
+        return 0
 
 
 if __name__ == "__main__":
