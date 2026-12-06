@@ -18,12 +18,14 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src import __version__  # noqa: E402
 from src.app import BasketApp  # noqa: E402
-from src.core.exceptions import BasketAppError  # noqa: E402
+from src.core import BasketAppError  # noqa: E402
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Supermarket basket analytics system")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--data", type=Path, help="CSV file to load (default: config.yaml)")
     parser.add_argument("--reload", action="store_true",
                         help="reload the CSV into the database before starting")
@@ -71,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.no_ui:
             run_batch(app)
         else:
-            from src.ui.user_interface import UserInterface  # needs `rich`
+            from src.ui import UserInterface  # needs `rich`
             UserInterface(app).run()
     except BasketAppError as exc:
         app.logger.error(str(exc))

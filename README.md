@@ -62,6 +62,18 @@ CSV and Excel exports. Its look is set in `.streamlit/config.toml`.
 Type `b` at any prompt to go back to the main menu. Every action is logged to
 `outputs/logs/activity.log`.
 
+## How changes are saved
+
+Every add, update and delete (menu option 5, or *Manage baskets* in the
+dashboard) is written to the SQLite file `data/processed/supermarket_baskets.db`
+inside a transaction, so it is kept after you close the program. Every
+analysis, chart, recommendation and export reads from that database, and the
+analytics and the co-occurrence graph reload automatically after a change, so
+results always include your edits.
+
+Loading data again (menu option 1, *Load data*, or `--reload`) **replaces** the
+database with the CSV and therefore removes manual edits.
+
 ## Test
 
 ```bash

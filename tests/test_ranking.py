@@ -30,6 +30,14 @@ def test_each_strategy_scores_differently(strategy, expected) -> None:
     assert strategy.score(SAMPLE) == expected
 
 
+@pytest.mark.parametrize("strategy, text", [
+    (LiftRanking(), "1.8× as likely as average to also buy butter"),
+    (ConfidenceRanking(), "25.0% of baskets containing bread also contained butter"),
+    (CountRanking(), "bread and butter were bought together in 4 baskets")])
+def test_each_strategy_explains_itself(strategy, text) -> None:
+    assert text in strategy.explain(SAMPLE)
+
+
 def test_registry_holds_every_strategy() -> None:
     assert list(RANKINGS) == ["lift", "confidence", "count"]
     assert all(isinstance(s, RankingStrategy) for s in RANKINGS.values())
@@ -65,6 +73,9 @@ def test_new_strategy_plugs_into_the_graph(sample_csv_path) -> None:
 
         def score(self, association: Association) -> float:
             return -association.together
+
+        def explain(self, association: Association) -> str:
+            return "rare pair"
 
     lines = pd.DataFrame({"basket_id": [1, 1, 2, 2, 3, 3],
                           "item_name": ["a", "b", "a", "b", "a", "c"]})

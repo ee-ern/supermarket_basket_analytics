@@ -2,10 +2,15 @@
 
 [theme]
 base = "light"
-primaryColor = "#257de0"      # same blue as the charts
+primaryColor = "#257de0"              # same blue as the charts
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f6fa"  # sidebar and input backgrounds
+textColor = "#191919"
+font = "sans serif"
+baseRadius = "medium"
 
 [client]
-toolbarMode = "minimal"       # hide developer/deploy buttons: this runs locally
+toolbarMode = "minimal"               # hide developer/deploy buttons: this runs locally
 
 [browser]
-gatherUsageStats = false      # do not send usage statistics
+gatherUsageStats = false              # do not send usage statistics

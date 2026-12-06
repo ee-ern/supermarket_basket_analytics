@@ -8,16 +8,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.algorithms.cooccurrence_graph import ItemCooccurrenceGraph
-from src.core.activity_logger import ActivityLogger
-from src.core.config_manager import ConfigManager
-from src.data.data_cleaner import CleaningReport, CleaningResult, DataCleaner
-from src.data.data_loader import DataLoader
-from src.db.basket_repository import BasketRepository
-from src.db.database_manager import DatabaseManager
-from src.services.basket_analytics import BasketAnalytics
-from src.services.report_exporter import ReportExporter
-from src.services.visualisation_service import VisualisationService
+from src.algorithms import ItemCooccurrenceGraph
+from src.core import ActivityLogger, ConfigManager
+from src.data import CleaningReport, CleaningResult, DataCleaner, DataLoader
+from src.db import BasketRepository, DatabaseManager
+from src.services import BasketAnalytics, ReportExporter, VisualisationService
 
 
 class BasketApp:

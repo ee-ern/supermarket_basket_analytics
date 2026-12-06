@@ -82,14 +82,45 @@ def table(data: pd.DataFrame | list[dict[str, Any]], height: int | None = None) 
                  column_config=config)
 
 
-def metrics(values: dict[str, Any], columns: int = 4) -> None:
-    """A row (or rows) of headline numbers."""
+def metrics(values: dict[str, Any], columns: int = 4,
+            help_text: dict[str, str] | None = None) -> None:
+    """Headline numbers as bordered cards, `columns` per row."""
     items = list(values.items())
     for start in range(0, len(items), columns):
         cells = st.columns(columns)
         for cell, (label, value) in zip(cells, items[start:start + columns], strict=False):
             shown = f"{value:,}" if isinstance(value, int) else str(value)
-            cell.metric(label.replace("_", " ").capitalize(), shown)
+            cell.metric(label.replace("_", " ").capitalize(), shown, border=True,
+                        help=(help_text or {}).get(label))
+
+
+def page_header(title: str, description: str) -> None:
+    """Page title with a one-line explanation of what the page is for."""
+    st.title(title)
+    st.caption(description)
+
+
+def insights(lines: list[str]) -> None:
+    """Short, plain-language findings in a highlighted box."""
+    if lines:
+        st.info("\n".join(f"- {line}" for line in lines), icon=":material/lightbulb:")
+
+
+STYLE = """
+<style>
+  /* Tighter top spacing and a softer look for cards, tables and forms. */
+  .block-container {padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1300px;}
+  [data-testid="stMetric"] {background: #ffffff; border-radius: 12px;}
+  [data-testid="stMetricValue"] {font-weight: 600;}
+  [data-testid="stSidebar"] {border-right: 1px solid #e6e6e6;}
+  [data-testid="stForm"] {border-radius: 12px; background: #fafbfc;}
+  h1 {font-weight: 700; letter-spacing: -0.02em;}
+</style>
+"""
+
+
+def apply_style() -> None:
+    st.markdown(STYLE, unsafe_allow_html=True)
 
 
 def csv_download(frame: pd.DataFrame, file_name: str, label: str = "Download CSV") -> None:

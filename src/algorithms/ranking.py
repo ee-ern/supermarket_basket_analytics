@@ -28,6 +28,10 @@ class RankingStrategy(ABC):
     def score(self, association: Association) -> float:
         """Return this rule's score for the association."""
 
+    @abstractmethod
+    def explain(self, association: Association) -> str:
+        """One plain-English sentence describing the association under this rule."""
+
     def sort_key(self, association: Association) -> tuple[float, int, tuple[int, ...]]:
         """Score first; ties broken by baskets together, then alphabetically (A before Z)."""
         return (self.score(association), association.together,
@@ -45,6 +49,11 @@ class LiftRanking(RankingStrategy):
     def score(self, association: Association) -> float:
         return association.lift
 
+    def explain(self, association: Association) -> str:
+        a = association
+        return (f"Customers who bought {a.item} were {a.lift:.1f}× as likely as average "
+                f"to also buy {a.other} (together in {a.together:,} baskets).")
+
 
 class ConfidenceRanking(RankingStrategy):
     name = "confidence"
@@ -53,6 +62,11 @@ class ConfidenceRanking(RankingStrategy):
     def score(self, association: Association) -> float:
         return association.confidence
 
+    def explain(self, association: Association) -> str:
+        a = association
+        return (f"{a.confidence:.1%} of baskets containing {a.item} also contained "
+                f"{a.other} ({a.together:,} baskets).")
+
 
 class CountRanking(RankingStrategy):
     name = "count"
@@ -60,6 +74,10 @@ class CountRanking(RankingStrategy):
 
     def score(self, association: Association) -> float:
         return float(association.together)
+
+    def explain(self, association: Association) -> str:
+        a = association
+        return f"{a.item} and {a.other} were bought together in {a.together:,} baskets."
 
 
 # Every available rule, by name. Order = order shown in the menu.

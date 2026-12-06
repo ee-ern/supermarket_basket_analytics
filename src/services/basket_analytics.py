@@ -195,13 +195,17 @@ class BasketAnalytics:
         }
 
     # =============================================================== items
-    def item_frequencies(self) -> pd.DataFrame:
-        """Every item with the number of baskets it appears in and units bought."""
-        table = (self.lines.groupby("item_name")
+    def item_frequencies(self, lines: pd.DataFrame | None = None) -> pd.DataFrame:
+        """Every item with the baskets it appears in and units bought.
+
+        lines: a subset (e.g. a filter result) to analyse instead of all data.
+        """
+        lines = self.lines if lines is None else lines
+        table = (lines.groupby("item_name")
                  .agg(baskets=("basket_id", "nunique"), total_quantity=("quantity", "sum"))
                  .reset_index())
         table["basket_share_pct"] = (100 * table["baskets"]
-                                     / max(self.lines["basket_id"].nunique(), 1)).round(2)
+                                     / max(lines["basket_id"].nunique(), 1)).round(2)
         return table
 
     def top_items(self, n: int | None = None) -> pd.DataFrame:

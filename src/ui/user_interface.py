@@ -11,11 +11,11 @@ from __future__ import annotations
 import webbrowser
 from collections.abc import Callable
 
-from src.algorithms.ranking import RANKINGS
+from src.algorithms import RANKINGS
 from src.app import BasketApp
-from src.core.exceptions import BasketAppError
-from src.db.basket_repository import EXAMPLE_QUERIES
-from src.services.basket_analytics import BasketFilter
+from src.core import BasketAppError
+from src.db import EXAMPLE_QUERIES
+from src.services import BasketFilter
 from src.ui.console_io import BackToMenu, ConsoleIO
 
 Action = Callable[[], None]
