@@ -160,3 +160,11 @@ def test_empty_database_offers_to_load(app_config) -> None:
     out = run_ui(application, ["n", "2", "0"])
     assert "The database is empty" in out and "No data loaded yet" in out
     application.close()
+
+
+def test_main_web_starts_streamlit(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr("src.main.subprocess.call", lambda command: calls.append(command) or 0)
+    assert main(["--web"]) == 0
+    assert calls[0][1:4] == ["-m", "streamlit", "run"]
+    assert calls[0][4].endswith("dashboard.py")

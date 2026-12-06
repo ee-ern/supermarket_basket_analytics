@@ -4,11 +4,13 @@
     python src/main.py --reload        reload the CSV from config.yaml, then start the menu
     python src/main.py --data FILE     load another CSV (same columns), then start the menu
     python src/main.py --no-ui         run the pipeline, create charts + Excel report, exit
+    python src/main.py --web           open the web dashboard in the browser (Streamlit)
 """
 
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,7 +29,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="reload the CSV into the database before starting")
     parser.add_argument("--no-ui", action="store_true",
                         help="run the pipeline, create charts and the Excel report, then exit")
+    parser.add_argument("--web", action="store_true",
+                        help="open the web dashboard in the browser instead of the terminal menu")
     return parser.parse_args(argv)
+
+
+def run_web() -> int:
+    """Start the Streamlit dashboard (same as: streamlit run src/ui/dashboard.py)."""
+    dashboard = Path(__file__).resolve().parent / "ui" / "dashboard.py"
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(dashboard)])
 
 
 def run_batch(app: BasketApp) -> None:
@@ -46,6 +56,8 @@ def run_batch(app: BasketApp) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.web:
+        return run_web()
     try:
         app = BasketApp()
     except BasketAppError as exc:

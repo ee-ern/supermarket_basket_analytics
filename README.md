@@ -32,9 +32,18 @@ python src/main.py                  # interactive menu (loads the dataset if the
 python src/main.py --reload         # reload the CSV from config.yaml, then open the menu
 python src/main.py --data FILE.csv  # load another CSV with the same columns, then open the menu
 python src/main.py --no-ui          # build database, 6 charts and the Excel report, then exit
+python src/main.py --web            # web dashboard in your browser (same as: streamlit run src/ui/dashboard.py)
 ```
 
-### Menu
+### Web dashboard
+
+`python src/main.py --web` opens the dashboard at http://localhost:8501 (press
+`Ctrl+C` in the terminal to stop it). The sidebar has the same features as the
+menu below, with interactive charts (hover for details), forms for filtering
+and editing baskets, item pickers for recommendations, and download buttons for
+CSV and Excel exports. Its look is set in `.streamlit/config.toml`.
+
+### Terminal menu
 
 | # | Option | What it does |
 |---|--------|--------------|
@@ -56,7 +65,7 @@ Type `b` at any prompt to go back to the main menu. Every action is logged to
 ## Test
 
 ```bash
-pytest                 # 228 tests
+pytest                 # all tests (terminal menu and dashboard included)
 pytest --cov           # with coverage report
 ```
 
@@ -90,7 +99,7 @@ subclasses, so the graph ranks recommendations without knowing which rule it
 was given.
 
 ```
-ui            menu: input, validation messages, display
+ui            terminal menu or web dashboard: input, validation messages, display
  └── services / algorithms   analytics (pandas), co-occurrence graph, charts, exports
       └── db                 BasketRepository: the only code that writes SQL
            └── SQLite        members, items, baskets, basket_items (3NF)
@@ -111,7 +120,7 @@ core (config, logging, exceptions) and data (loading, cleaning) support all laye
 │   ├── db/                      database_manager, basket_repository, schema/*.sql
 │   ├── services/                basket_analytics, visualisation_service, report_exporter
 │   ├── algorithms/              cooccurrence_graph (data structure + algorithms), ranking
-│   └── ui/                      console_io (prompts, tables), user_interface (screens)
+│   └── ui/                      terminal: console_io, user_interface · web: dashboard, web_components
 ├── tests/                       one test file per module + fixtures
 └── outputs/                     charts/, exports/, logs/ (generated)
 ```

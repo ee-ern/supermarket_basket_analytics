@@ -57,7 +57,10 @@ class DatabaseManager:
         if self.db_path != ":memory:":
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         try:
-            self._connection = sqlite3.connect(self.db_path)
+            # check_same_thread=False: the web dashboard (Streamlit) may run each
+            # page refresh on a different thread. The app has one user, and every
+            # write goes through transaction(), so sharing the connection is safe.
+            self._connection = sqlite3.connect(self.db_path, check_same_thread=False)
             self._connection.row_factory = sqlite3.Row      # rows behave like dicts
             # SQLite ignores foreign keys unless this is set on EVERY connection.
             self._connection.execute("PRAGMA foreign_keys = ON")

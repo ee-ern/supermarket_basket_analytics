@@ -1,0 +1,11 @@
+# Settings for the web dashboard (streamlit run src/ui/dashboard.py).
+
+[theme]
+base = "light"
+primaryColor = "#257de0"      # same blue as the charts
+
+[client]
+toolbarMode = "minimal"       # hide developer/deploy buttons: this runs locally
+
+[browser]
+gatherUsageStats = false      # do not send usage statistics
