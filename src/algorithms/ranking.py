@@ -20,10 +20,9 @@ class RankingStrategy(ABC):
     @abstractmethod
     def score(self, association: Association) -> float: ...
 
+    # short sentence for the dashboard
     @abstractmethod
-    def explain(self, association: Association) -> str:
-        # Short sentence for the dashboard.
-        pass
+    def explain(self, association: Association) -> str: ...
 
     def sort_key(self, association: Association) -> tuple[float, int, tuple[int, ...]]:
         # Score, then baskets together, then A-Z.
