@@ -43,7 +43,6 @@ def basket_id_for(repo: BasketRepository, member: int, day: str) -> int:
                          "AND purchase_date = ?", (member, day))[0]["basket_id"]
 
 
-# ======================================================================= load
 def test_load_matches_hand_worked_counts(repo, sample_expected) -> None:
     assert repo.summary_counts() == {
         "members": sample_expected["members"],
@@ -72,7 +71,6 @@ def test_load_rejects_missing_columns(empty_repo) -> None:
         empty_repo.load_cleaned_data(pd.DataFrame({"member_number": [1]}))
 
 
-# ===================================================================== create
 def test_add_basket_creates_new_member(repo) -> None:
     basket_id = repo.add_basket(2000, "2015-06-01")
     basket = repo.get_basket(basket_id)
@@ -114,7 +112,6 @@ def test_add_basket_rejects_bad_date(repo, bad_date) -> None:
         repo.add_basket(2000, bad_date)
 
 
-# ======================================================================= read
 def test_get_missing_basket_returns_none(repo) -> None:
     assert repo.get_basket(9999) is None
 
@@ -160,7 +157,6 @@ def test_lines_frame_has_every_line(repo, sample_expected) -> None:
     assert pd.api.types.is_datetime64_any_dtype(frame["purchase_date"])
 
 
-# ===================================================================== update
 def test_update_quantity(repo) -> None:
     basket_id = basket_id_for(repo, 1001, "2015-01-01")
     repo.update_quantity(basket_id, "Whole Milk", 5)
@@ -180,7 +176,6 @@ def test_update_basket_date(repo) -> None:
     assert repo.get_basket(basket_id)["purchase_date"] == "2015-01-02"
 
 
-# ===================================================================== delete
 def test_remove_item(repo) -> None:
     basket_id = basket_id_for(repo, 1001, "2015-01-01")
     repo.remove_item(basket_id, "rolls/buns")
@@ -200,19 +195,6 @@ def test_delete_basket_cascades_to_lines(repo) -> None:
 def test_delete_missing_basket_fails(repo) -> None:
     with pytest.raises(DatabaseError, match="does not exist"):
         repo.delete_basket(9999)
-
-
-# ================================================================ summary SQL
-
-
-
-
-
-
-
-
-
-
 
 
 def test_item_pairs_match_pandas(repo) -> None:
@@ -240,7 +222,6 @@ def test_example_query_results(repo) -> None:
     assert (top["item_name"], top["baskets"]) == ("whole milk", 5)
 
 
-# ========================================================= read-only SQL box
 def test_read_only_query_runs_select(repo) -> None:
     rows = repo.run_read_only_query("SELECT COUNT(*) AS n FROM members")
     assert rows[0]["n"] == 5
@@ -255,7 +236,6 @@ def test_read_only_query_blocks_writes(repo, sql) -> None:
     repo.add_basket(3000, "2015-07-01")                     # writes work again afterwards
 
 
-# ============================================================== real dataset
 def test_real_dataset_loads_completely() -> None:
     config = ConfigManager()
     if not config.path("raw_data").is_file():

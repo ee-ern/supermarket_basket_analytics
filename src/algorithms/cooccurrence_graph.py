@@ -1,39 +1,14 @@
-"""Item co-occurrence graph: the project's main data structure and algorithms.
+"""Item co-occurrence graph used for recommendations.
 
-Representation
---------------
-A weighted, undirected graph stored as an adjacency map:
+Items are nodes; an edge's weight is the number of baskets containing both items.
+Stored as an adjacency map: {"whole milk": {"rolls/buns": 209, ...}, ...}
 
-    adjacency = {"whole milk": {"rolls/buns": 209, "soda": 174, ...}, ...}
+support(X, Y)    = baskets with X and Y / all baskets
+confidence(X->Y) = baskets with X and Y / baskets with X
+lift(X->Y)       = confidence(X->Y) / share of baskets with Y
 
-    node   = an item
-    edge   = two items bought in the same basket at least once
-    weight = number of baskets containing both items
-
-Each edge is stored in both directions (A -> B and B -> A), so all of an
-item's partners are found with one dictionary lookup.
-item_baskets[x] holds how many baskets contain x, which the association
-measures below need.
-
-Association measures for an edge X -> Y (N = number of baskets)
----------------------------------------------------------------
-    support(X, Y)       = baskets(X and Y) / N
-    confidence(X -> Y)  = baskets(X and Y) / baskets(X)
-    lift(X -> Y)        = confidence(X -> Y) / (baskets(Y) / N)
-
-lift > 1 means Y appears with X more often than its overall popularity
-predicts; lift < 1 means less often. Ranking by lift stops very popular items
-from appearing in every recommendation list.
-
-Complexity (V = items, E = edges, d = neighbours of an item, k = results,
-b_i = distinct items in basket i)
----------------------------------------------------------------------------
-    build                O(sum of b_i^2) time, O(V + E) space
-    neighbours / weight  O(1) to reach the neighbours, O(d) to list them
-    recommend (top-k)    O(d log k) with a heap (heapq.nlargest)
-    strongest_pairs      O(E log k)
-    centrality           O(V + E) to score, O(V log k) to pick the top k
-    related_within (BFS) O(V + E)
+Complexity: build O(sum of b^2) for baskets of b items, recommend O(d log k),
+strongest_pairs O(E log k), centrality and BFS O(V + E).
 """
 
 from __future__ import annotations
@@ -57,7 +32,6 @@ if TYPE_CHECKING:
     import networkx as nx
 
 logger = ActivityLogger.get_logger("ItemCooccurrenceGraph")
-
 
 
 @dataclass(frozen=True)
@@ -85,7 +59,6 @@ class ItemCooccurrenceGraph:
         self._item_baskets: Counter[str] = Counter()
         self.basket_count = 0
 
-    # ================================================================== build
     @classmethod
     def from_lines(cls, lines: pd.DataFrame) -> ItemCooccurrenceGraph:
         """Build from a DataFrame with 'basket_id' and 'item_name' columns."""
@@ -98,11 +71,7 @@ class ItemCooccurrenceGraph:
         return graph
 
     def build(self, baskets: Iterable[Iterable[str]]) -> None:
-        """Add every basket: +1 to each item and to each pair of items in it.
-
-        Time O(sum of b_i^2): a basket of b items has b(b-1)/2 pairs.
-        Items are de-duplicated per basket, so quantity does not inflate weights.
-        """
+        """Count each item, and each pair of items, once per basket."""
         for basket in baskets:
             items = sorted(set(basket))
             if not items:
@@ -117,7 +86,6 @@ class ItemCooccurrenceGraph:
         logger.info("Graph built: %s items, %s edges from %s baskets",
                     self.node_count, self.edge_count, self.basket_count)
 
-    # ================================================================ basics
     @property
     def node_count(self) -> int:
         return len(self._adjacency)
@@ -153,7 +121,6 @@ class ItemCooccurrenceGraph:
     def weight(self, a: str, b: str) -> int:
         return self._adjacency[self._key(a)].get(self._key(b), 0)
 
-    # ============================================================ measures
     def association(self, item: str, other: str) -> Association:
         x, y = self._key(item), self._key(other)
         together = self.weight(x, y)
@@ -163,16 +130,11 @@ class ItemCooccurrenceGraph:
         lift = confidence / (self._item_baskets[y] / n)
         return Association(x, y, together, support, confidence, lift)
 
-    # ===================================================== top-k with a heap
     def recommend(self, item: str, k: int = 10, ranking: str | RankingStrategy = "lift",
                   min_count: int = 1) -> list[Association]:
-        """'Customers who bought X also bought ...', best k by the chosen ranking.
+        """Top k items bought with `item`, ranked by the given strategy.
 
-        ranking is a RankingStrategy (or its name); the graph only calls its
-        sort_key(), so any ranking rule works here (polymorphism).
-        heapq.nlargest keeps only the best k candidates in a heap while scanning
-        the d neighbours: O(d log k), cheaper than sorting all d (O(d log d)).
-        min_count drops pairs seen in too few baskets, where lift is unreliable.
+        heapq.nlargest keeps only the best k, so this is O(d log k) for d neighbours.
         """
         strategy = get_ranking(ranking)
         _require_whole_number(k, "k")
@@ -193,15 +155,8 @@ class ItemCooccurrenceGraph:
                       for b, w in neighbours.items() if a < b and w >= min_count)
         return heapq.nlargest(k, candidates, key=strategy.sort_key)
 
-    # =========================================================== centrality
     def centrality(self, k: int = 10) -> list[dict[str, object]]:
-        """Most connected items.
-
-        degree   = number of different items it was bought with
-        degree_centrality = degree / (V - 1), the share of all other items
-        strength = sum of edge weights (total co-purchases)
-        Ranked by degree, then strength. O(V + E) to score, O(V log k) to pick.
-        """
+        """Items bought with the most different items (degree), then by total weight."""
         _require_whole_number(k, "k")
         others = max(self.node_count - 1, 1)
         scored = ((len(nb), sum(nb.values()), item) for item, nb in self._adjacency.items())
@@ -211,16 +166,9 @@ class ItemCooccurrenceGraph:
                  "baskets": self._item_baskets[item]}
                 for degree, strength, item in best]
 
-    # ================================================================== BFS
     def related_within(self, item: str, max_hops: int = 2,
                        min_count: int = 1) -> dict[str, int]:
-        """Breadth-first search: items reachable within max_hops, with their distance.
-
-        Only edges seen in at least min_count baskets are followed, so the
-        result shows items linked through genuinely repeated co-purchases.
-        Hop 1 = bought directly with the item; hop 2 = bought with one of those.
-        O(V + E).
-        """
+        """Breadth-first search: items within max_hops of `item`, with their distance."""
         _require_whole_number(max_hops, "max_hops")
         _require_whole_number(min_count, "min_count")
         start = self._key(item)
@@ -237,7 +185,6 @@ class ItemCooccurrenceGraph:
         del distance[start]
         return dict(sorted(distance.items(), key=lambda kv: (kv[1], kv[0])))
 
-    # ============================================================== exports
     def summary(self) -> dict[str, float]:
         return {"items (nodes)": self.node_count, "pairs (edges)": self.edge_count,
                 "baskets": self.basket_count, "density": round(self.density(), 4)}
@@ -248,11 +195,7 @@ class ItemCooccurrenceGraph:
                                      "support", "confidence", "lift"])
 
     def to_networkx(self, top_items: int | None = None, min_count: int = 1) -> nx.Graph:
-        """networkx copy for drawing (and for checking this class in tests).
-
-        top_items keeps only the most frequently bought items, so a chart of
-        a large dataset stays readable.
-        """
+        """Copy as a networkx graph (for drawing), optionally only the top_items most bought."""
         import networkx as nx  # only needed for drawing
 
         keep = set(self._adjacency)
@@ -266,7 +209,6 @@ class ItemCooccurrenceGraph:
                 if b in keep and a < b and w >= min_count:
                     graph.add_edge(a, b, weight=w)
         return graph
-
 
 
 def _require_whole_number(value: object, label: str) -> None:

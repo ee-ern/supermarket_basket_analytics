@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 from src.core.config_manager import ConfigManager
 from src.db.database_manager import DEFAULT_SCHEMA_DIR
+from src.ui.dashboard import nav_key
 
 DASHBOARD = str(Path(__file__).resolve().parents[1] / "src" / "ui" / "dashboard.py")
 PAGES = ["Overview", "Filter & analyse", "Search records (SQL)", "Manage baskets",
@@ -43,7 +44,7 @@ def dashboard(tmp_path: Path, config_data: dict, write_config, sample_csv_path, 
 
 
 def open_page(app_test: AppTest, page: str) -> AppTest:
-    app_test.sidebar.radio(key="page").set_value(page).run()
+    app_test.button(key=nav_key(page)).click().run()
     assert not app_test.exception, app_test.exception
     return app_test
 
@@ -146,6 +147,11 @@ def test_charts_and_excel_buttons(dashboard) -> None:
     next(b for b in app_test.button if b.label == "Create Excel report").click().run()
     assert len(list(config.path("charts_dir").glob("*.png"))) == 6
     assert len(list(config.path("exports_dir").glob("*.xlsx"))) == 1
+
+
+def test_sidebar_link_keys() -> None:
+    assert nav_key("Filter & analyse") == "nav_filter_analyse"
+    assert nav_key("Search records (SQL)") == "nav_search_records_sql"
 
 
 def test_user_activity_is_logged(dashboard) -> None:

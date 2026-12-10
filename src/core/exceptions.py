@@ -1,9 +1,4 @@
-"""Custom exceptions shared across the application.
-
-One base class lets the CLI catch every expected application error in one
-place (`except BasketAppError`) and show a friendly message, while genuine
-bugs (TypeError, AttributeError, ...) still surface with a full traceback.
-"""
+"""Exceptions used across the app. Catching BasketAppError catches all of them."""
 
 
 class BasketAppError(Exception):

@@ -19,17 +19,7 @@ logger = ActivityLogger.get_logger("DatabaseManager")
 
 
 class DatabaseManager:
-    """Owns the single SQLite connection used by the application.
-
-    Responsibilities (and nothing else):
-      - open the database file (or ":memory:" for tests)
-      - switch on foreign-key enforcement for every connection
-      - create the schema by running the .sql files in name order
-      - provide transactions that commit on success and roll back on error
-      - turn low-level sqlite3 errors into the app's own DatabaseError
-
-    All SQL that reads or changes basket data lives in BasketRepository.
-    """
+    """Manages the SQLite connection, the schema and transactions."""
 
     def __init__(self, db_path: str | Path, schema_dir: str | Path = DEFAULT_SCHEMA_DIR) -> None:
         self.db_path = str(db_path)
@@ -40,7 +30,6 @@ class DatabaseManager:
     def from_config(cls, config: ConfigManager) -> DatabaseManager:
         return cls(config.path("database"), config.path("schema_dir"))
 
-    # ---------------------------------------------------------------- connect
     @property
     def connection(self) -> sqlite3.Connection:
         """The open connection; connects on first use."""
@@ -57,12 +46,10 @@ class DatabaseManager:
         if self.db_path != ":memory:":
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         try:
-            # check_same_thread=False: the web dashboard (Streamlit) may run each
-            # page refresh on a different thread. The app has one user, and every
-            # write goes through transaction(), so sharing the connection is safe.
+            # Streamlit may use a different thread on each rerun
             self._connection = sqlite3.connect(self.db_path, check_same_thread=False)
             self._connection.row_factory = sqlite3.Row      # rows behave like dicts
-            # SQLite ignores foreign keys unless this is set on EVERY connection.
+            # foreign keys are off by default in SQLite
             self._connection.execute("PRAGMA foreign_keys = ON")
         except sqlite3.Error as exc:
             raise DatabaseError(f"Could not open database {self.db_path}: {exc}") from exc
@@ -74,12 +61,8 @@ class DatabaseManager:
             self._connection = None
             logger.info("Closed %s", self.db_path)
 
-    # ----------------------------------------------------------------- schema
     def initialise_schema(self) -> list[str]:
-        """Run every .sql file in schema_dir in name order; return the file names.
-
-        The files use CREATE ... IF NOT EXISTS, so running this twice is safe.
-        """
+        """Run the .sql files in schema_dir in name order."""
         sql_files = sorted(self.schema_dir.glob("*.sql"))
         if not sql_files:
             raise DatabaseError(f"No .sql schema files found in {self.schema_dir}")
@@ -92,15 +75,9 @@ class DatabaseManager:
         logger.info("Schema ready: %s", ", ".join(names))
         return names
 
-    # ------------------------------------------------------------ transactions
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Group several statements so they all succeed or all fail.
-
-            with db.transaction() as con:
-                con.execute(...)
-                con.execute(...)
-        """
+        """Commit if every statement succeeds, otherwise roll back."""
         con = self.connection
         try:
             with con:              # commits on success, rolls back on any exception
@@ -109,7 +86,6 @@ class DatabaseManager:
             logger.warning("Transaction rolled back: %s", exc)
             raise DatabaseError(f"Database operation failed: {exc}") from exc
 
-    # ---------------------------------------------------------------- queries
     def query(self, sql: str, params: tuple[Any, ...] | dict[str, Any] = ()) -> list[sqlite3.Row]:
         """Run a read-only query and return all rows."""
         try:
@@ -122,7 +98,6 @@ class DatabaseManager:
         tables = [row["name"] for row in self.query(
             "SELECT name FROM sqlite_master WHERE type = 'table' "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-        # Table names come from sqlite_master, not from the user, so the
-        # f-string here is safe; user values always go through ? parameters.
+        # table names come from sqlite_master, not user input
         return {table: self.query(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
                 for table in tables}

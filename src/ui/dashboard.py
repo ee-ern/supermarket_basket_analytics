@@ -1,11 +1,4 @@
-"""Web dashboard (Streamlit): the system's user interface.
-
-Run with:   python src/main.py      (or: streamlit run src/ui/dashboard.py)
-
-Every page only collects input, calls a BasketApp component and shows the
-result - no SQL or analysis lives here. Pages are methods of Dashboard,
-listed once with their icon and description.
-"""
+"""Streamlit dashboard. Run it with: python src/main.py"""
 
 from __future__ import annotations
 
@@ -19,7 +12,6 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-# `streamlit run` executes this file directly, so make the project importable.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -35,10 +27,8 @@ from src.services import BasketFilter  # noqa: E402
 from src.ui import web_components as ui  # noqa: E402
 
 CONFIG_ENV = "BASKET_CONFIG"      # optional: path to another config.yaml (used by tests)
-# A pair quoted as a "key finding" must appear in at least this share of all
-# baskets, so the headline is not based on a handful of baskets (lift is
-# unreliable for very rare pairs). A share, not a count, so it suits any dataset.
-FINDINGS_MIN_SHARE = 0.001
+# pairs seen in fewer than 0.1% of baskets give unreliable lift values
+RELIABLE_PAIR_SHARE = 0.001
 
 
 @dataclass(frozen=True)
@@ -51,14 +41,16 @@ class Page:
 
 @st.cache_resource(on_release=BasketApp.close)
 def get_app(config_path: str) -> BasketApp:
-    """One BasketApp for the whole session (Streamlit re-runs this file on every click).
-
-    on_release closes the database connection when Streamlit drops the cached app.
-    """
+    """Create the app once; Streamlit reruns this file on every click."""
     app = BasketApp(ConfigManager(config_path))
     if not app.has_data():
         app.load_dataset()
     return app
+
+
+def nav_key(title: str) -> str:
+    """Widget key for a sidebar link, e.g. 'Filter & analyse' -> 'nav_filter_analyse'."""
+    return "nav_" + "_".join("".join(c if c.isalnum() else " " for c in title.lower()).split())
 
 
 class Dashboard:
@@ -94,7 +86,6 @@ class Dashboard:
         ]
         self.pages = {page.title: page for page in pages}
 
-    # ================================================================ layout
     def render(self) -> None:
         st.set_page_config(page_title="Basket Analytics", page_icon=":material/shopping_cart:",
                            layout="wide")
@@ -114,20 +105,25 @@ class Dashboard:
             self.app.logger.warning(f"Dashboard error: {exc}")
 
     def _sidebar(self) -> str:
+        st.session_state.setdefault("page", next(iter(self.pages)))
         with st.sidebar:
-            st.markdown("## :material/shopping_cart: Basket Analytics")
+            st.markdown("### :material/shopping_cart: Basket Analytics")
             counts = self.app.repository.summary_counts()
-            st.caption(f"**{counts['baskets']:,}** baskets · **{counts['members']:,}** members · "
-                       f"**{counts['items']:,}** items")
-            choice = st.radio("Go to", list(self.pages), key="page", label_visibility="collapsed",
-                              format_func=lambda t: f":material/{self.pages[t].icon}: {t}")
+            st.caption(f"{counts['baskets']:,} baskets · {counts['members']:,} members · "
+                       f"{counts['items']:,} items")
+            for title, page in self.pages.items():
+                if st.button(title, icon=f":material/{page.icon}:", key=nav_key(title),
+                             type="tertiary", width="stretch"):
+                    st.session_state["page"] = title
             st.divider()
-            st.caption(f"Version {__version__} · data saved in SQLite")
-        return choice
+            st.caption(f"Version {__version__}")
+        ui.highlight_nav(nav_key(st.session_state["page"]))
+        return st.session_state["page"]
 
     def _done(self, action: str, message: str, **details: object) -> None:
         """Confirm and log a change. The message is kept for the next page refresh,
-        so it is still shown after st.rerun() (a 'flash' message)."""
+        so it is still shown after st.rerun() (a 'flash' message).
+        """
         st.session_state["flash"] = message
         st.toast(message, icon=":material/check_circle:")
         self.app.logger.log_action(action, source="dashboard", **details)
@@ -142,6 +138,10 @@ class Dashboard:
         if message:
             st.success(message, icon=":material/check_circle:")
 
+    def _reliable_min_count(self) -> int:
+        """Smallest number of shared baskets for a pair to be worth showing by default."""
+        return max(self.app.min_pair_count, int(self.app.graph.basket_count * RELIABLE_PAIR_SHARE))
+
     def _item_choice(self, label: str, key: str, allow_new: bool = False) -> str | None:
         """Pick an item from those in the data (optionally type a new one)."""
         items = self.app.graph.items()
@@ -151,7 +151,6 @@ class Dashboard:
         default = self.app.analytics.top_items(1)["item_name"].iloc[0]
         return st.selectbox(label, items, index=items.index(default), key=key)
 
-    # ============================================================== overview
     def overview(self) -> None:
         a = self.app.analytics
         o = a.overview()
@@ -191,13 +190,11 @@ class Dashboard:
             f"({common['share_pct']:.0f}% of all baskets).",
             f"The busiest month was **{busiest['month']}** with {busiest['baskets']:,} baskets.",
         ]
-        min_baskets = max(self.app.min_pair_count, int(graph.basket_count * FINDINGS_MIN_SHARE))
-        strongest = graph.strongest_pairs(1, "lift", min_baskets)
+        strongest = graph.strongest_pairs(1, "lift", self._reliable_min_count())
         if strongest:
             findings.append(RANKINGS["lift"].explain(strongest[0]))
         return findings
 
-    # ================================================================ filter
     def filter_page(self) -> None:
         coverage = self.app.analytics.available_range()
         largest = int(self.app.analytics.basket_size_stats()["max"])
@@ -247,7 +244,6 @@ class Dashboard:
                    .sort_values("baskets", ascending=False).head(self.app.top_k))
             ui.bar_chart(top, "item_name", "baskets", "Most common items in this selection")
 
-    # ================================================================ search
     def search_page(self) -> None:
         with st.form("search"):
             c1, c2, c3, c4 = st.columns(4)
@@ -267,7 +263,6 @@ class Dashboard:
         st.caption(f"{len(rows):,} rows found (showing at most {limit:,}).")
         ui.table([dict(row) for row in rows], height=450)
 
-    # ================================================================== CRUD
     def manage_page(self) -> None:
         left, right = st.columns([1, 2], gap="large")
         with left:
@@ -332,7 +327,7 @@ class Dashboard:
             changes = self.apply_basket_edits(basket_id, table, edited)
             if changes:
                 self._done("edit_basket", " ".join(changes), basket_id=basket_id)
-                # Forget the editor's remembered edits: rows may have moved after a removal.
+                # reset the editor so old edits aren't reapplied
                 st.session_state.pop(f"editor_{basket_id}", None)
                 st.rerun()
             st.info("Nothing to save: no quantity changed and nothing was ticked.")
@@ -380,7 +375,6 @@ class Dashboard:
             self._done("delete_basket", f"Deleted basket {basket_id}.", basket_id=basket_id)
             st.rerun()
 
-    # ============================================================== insights
     def insights_page(self) -> None:
         a = self.app.analytics
         n = st.slider("How many results", 5, 50, self.app.top_k)
@@ -406,7 +400,6 @@ class Dashboard:
             item = self._item_choice("Customers who bought...", "also_item")
             ui.table(a.also_bought(item, n))
 
-    # ================================================================ trends
     def trends_page(self) -> None:
         a = self.app.analytics
         with st.container(border=True):
@@ -422,7 +415,6 @@ class Dashboard:
         with st.expander("Busiest days", icon=":material/calendar_month:"):
             ui.table(a.daily_activity().sort_values("baskets", ascending=False).head(20))
 
-    # ======================================================= recommendations
     def recommendations_page(self) -> None:
         graph = self.app.graph
         ui.metrics(graph.summary())
@@ -432,7 +424,7 @@ class Dashboard:
                                            key="ranking") or "lift"
             k = c2.slider("Results", 3, 30, self.app.top_k)
             min_count = int(c3.number_input("Minimum baskets together", min_value=1,
-                                            value=self.app.min_pair_count,
+                                            value=self._reliable_min_count(),
                                             help="Ignore pairs seen in fewer baskets: "
                                                  "lift is unreliable for very rare pairs."))
             st.caption(f"**{ranking}**: {RANKINGS[ranking].description}")
@@ -467,7 +459,6 @@ class Dashboard:
         ui.bar_chart(frame, "also_bought", value, f"Also bought with '{item}' (by {ranking})")
         ui.table(frame)
 
-    # =================================================================== SQL
     def sql_page(self) -> None:
         name = st.selectbox("Example query", list(EXAMPLE_QUERIES))
         left, right = st.columns([2, 3])
@@ -483,7 +474,6 @@ class Dashboard:
             self.app.logger.log_action("sql_query", source="dashboard", rows=len(rows))
             ui.table([dict(row) for row in rows])
 
-    # ======================================================= charts / exports
     def exports_page(self) -> None:
         charts, report, data = st.columns(3)
         with charts, st.container(border=True):
@@ -528,7 +518,6 @@ class Dashboard:
         if paths:
             st.caption(f"Saved in {Path(paths[0]).parent}")
 
-    # ================================================================== load
     def load_page(self) -> None:
         columns = self.app.config.required_columns
         st.info(f"A CSV needs the columns **{', '.join(columns)}** (set in config.yaml). "

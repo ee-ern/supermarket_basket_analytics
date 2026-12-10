@@ -1,7 +1,4 @@
-"""The web dashboard (Streamlit). main.py starts it with `streamlit run DASHBOARD_PATH`.
-
-dashboard.py holds the pages; web_components.py the reusable charts and tables.
-"""
+"""Web dashboard. dashboard.py has the pages, web_components.py the charts and tables."""
 
 from pathlib import Path
 

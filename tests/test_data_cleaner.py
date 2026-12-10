@@ -20,7 +20,6 @@ def make_raw(rows: list[tuple[str, str, str]]) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=REQUIRED, dtype="string").astype(object)
 
 
-# --------------------------------------------------------- whole-pipeline counts
 def test_report_matches_hand_worked_counts(raw_sample, sample_expected) -> None:
     result = make_cleaner().clean(raw_sample)
     report = result.report
@@ -50,7 +49,6 @@ def test_input_dataframe_is_not_modified(raw_sample) -> None:
     pd.testing.assert_frame_equal(raw_sample, before)
 
 
-# ------------------------------------------------------------ item standardising
 @pytest.mark.parametrize("raw, expected", [
     ("Whole Milk", "whole milk"),
     ("whole   milk", "whole milk"),
@@ -78,7 +76,6 @@ def test_unique_items_before_and_after(raw_sample) -> None:
     assert report.unique_items_after == 7
 
 
-# ------------------------------------------------------------------ duplicates
 def test_aggregate_policy_sets_quantity(raw_sample) -> None:
     data = make_cleaner("aggregate_quantity").clean(raw_sample).data
     milk = data[(data["member_number"] == 1001)
@@ -114,7 +111,6 @@ def test_invalid_policy_raises() -> None:
         DataCleaner(CONFIG.date_format, "undecided", COLUMNS)
 
 
-# --------------------------------------------------------------- invalid values
 def test_missing_values_are_dropped_and_counted() -> None:
     raw = make_raw([("1001", "01-01-2015", "soda"), ("1001", "01-01-2015", "yogurt"),
                     ("1002", "", "soda"), ("", "01-01-2015", "soda"),
@@ -160,7 +156,6 @@ def test_no_valid_rows_raises() -> None:
         make_cleaner().clean(raw)
 
 
-# -------------------------------------------------------------------- baskets
 def test_basket_id_combines_member_and_iso_date(raw_sample) -> None:
     data = make_cleaner().clean(raw_sample).data
     ids = set(data["basket_id"])
@@ -184,7 +179,6 @@ def test_output_is_sorted_by_date_member_item(raw_sample) -> None:
     pd.testing.assert_frame_equal(data, expected.reset_index(drop=True))
 
 
-# --------------------------------------------------------------------- report
 def test_report_summary_lists_every_step(raw_sample) -> None:
     rows = make_cleaner().clean(raw_sample).report.summary_rows()
     text = "\n".join(label for label, _ in rows)

@@ -1,10 +1,7 @@
-"""How recommendations are ranked: one class per ranking rule (Strategy pattern).
+"""Ranking strategies for recommendations.
 
-RankingStrategy is an abstract base class: it defines the method every rule
-must provide, score(), but not how. Each subclass gives its own score().
-The graph calls strategy.score(association) without knowing which rule it was
-given - that is polymorphism. A new rule (e.g. "conviction") is one new class
-added to RANKINGS; the graph and the UI do not change (open/closed principle).
+Each subclass of RankingStrategy scores an association its own way, so the graph
+can rank by lift, confidence or count without knowing which one it was given.
 """
 
 from __future__ import annotations
@@ -80,7 +77,6 @@ class CountRanking(RankingStrategy):
         return f"{a.item} and {a.other} were bought together in {a.together:,} baskets."
 
 
-# Every available rule, by name. Order = order shown in the menu.
 RANKINGS: dict[str, RankingStrategy] = {
     strategy.name: strategy for strategy in (LiftRanking(), ConfidenceRanking(), CountRanking())
 }

@@ -14,12 +14,10 @@ from src.core.exceptions import DataValidationError
 if TYPE_CHECKING:
     from src.core.config_manager import ConfigManager
 
-# Internal names for the three raw fields. The real CSV headers come from
-# config.yaml (dataset.columns) and are renamed to these at the start of clean().
+# the CSV headers (from config.yaml) are renamed to these
 RAW_MEMBER, RAW_DATE, RAW_ITEM = "raw_member", "raw_date", "raw_item"
 ROLE_TO_RAW = {"member": RAW_MEMBER, "date": RAW_DATE, "item": RAW_ITEM}
 
-# Columns of the cleaned dataset, in order.
 CLEAN_COLUMNS = ["basket_id", "member_number", "purchase_date", "item", "quantity"]
 KEY_COLUMNS = ["member_number", "purchase_date", "item"]
 
@@ -30,14 +28,7 @@ _POSITIVE_INTEGER = re.compile(r"\d+")
 
 @dataclass
 class CleaningReport:
-    """Counts recorded at each cleaning step, so every raw row is accounted for.
-
-    raw_rows
-      - missing_values_dropped - invalid_members_dropped - invalid_dates_dropped
-      = rows that passed validation (= total_quantity)
-      - duplicate_rows (merged or dropped, depending on the policy)
-      = final_rows
-    """
+    """Row counts from each cleaning step."""
 
     duplicate_policy: str
     raw_rows: int = 0
@@ -92,25 +83,18 @@ class CleaningResult:
 
 
 class DataCleaner:
-    """Turns raw basket rows into a clean, analysis-ready table.
+    """Cleans raw basket rows.
 
-    Steps, in order:
-      1. Treat empty or whitespace-only values as missing and drop those rows.
-      2. Drop rows whose member number is not a positive whole number.
-      3. Standardise item names (trim, lower-case, collapse inner spaces).
-      4. Parse dates with the configured format; drop impossible dates.
-      5. Handle repeated member-date-item rows according to the policy.
-      6. Add a basket_id ("<member>_<YYYY-MM-DD>") and sort.
-
-    Names are standardised *before* duplicates are checked, otherwise
-    "Whole Milk" and "whole milk" in one basket would not be recognised as
-    the same item.
+    Drops blank rows, invalid member numbers and impossible dates, standardises item
+    names, handles repeated rows, then adds a basket id. Names are standardised first
+    so that "Whole Milk" and "whole milk" count as the same item.
     """
 
     def __init__(self, date_format: str, duplicate_policy: str,
                  columns: dict[str, str]) -> None:
         """columns maps each field to its CSV header, e.g. {'member': 'Member_number',
-        'date': 'Date', 'item': 'itemDescription'} (from config.yaml)."""
+        'date': 'Date', 'item': 'itemDescription'} (from config.yaml).
+        """
         if duplicate_policy not in DUPLICATE_POLICIES:
             raise DataValidationError(
                 f"Unknown duplicate policy '{duplicate_policy}'. "
@@ -127,7 +111,6 @@ class DataCleaner:
     def from_config(cls, config: ConfigManager) -> DataCleaner:
         return cls(config.date_format, config.duplicate_policy, config.column_map)
 
-    # ------------------------------------------------------------------ helpers
     @staticmethod
     def standardise_item_name(name: str) -> str:
         """'  Whole   Milk ' -> 'whole milk'."""
@@ -137,7 +120,6 @@ class DataCleaner:
     def _is_blank(series: pd.Series) -> pd.Series:
         return series.isna() | (series.astype(str).str.strip() == "")
 
-    # --------------------------------------------------------------------- main
     def clean(self, raw: pd.DataFrame) -> CleaningResult:
         """Run the cleaning steps in order; each step records what it changed."""
         df, report = self._prepare(raw)
@@ -153,7 +135,6 @@ class DataCleaner:
             f"{label} {value}" for label, value in report.summary_rows()))
         return CleaningResult(data=df, report=report)
 
-    # ------------------------------------------------------------------ steps
     def _prepare(self, raw: pd.DataFrame) -> tuple[pd.DataFrame, CleaningReport]:
         """Check the columns, copy them (never modify the caller's data), rename."""
         headers = [self.columns[role] for role in ROLE_TO_RAW]

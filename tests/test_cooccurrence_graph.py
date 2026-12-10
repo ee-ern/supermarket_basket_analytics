@@ -39,7 +39,6 @@ def graph(repo) -> ItemCooccurrenceGraph:
     return ItemCooccurrenceGraph.from_lines(repo.lines_frame())
 
 
-# ============================================================= structure
 def test_counts_and_density(graph) -> None:
     assert (graph.node_count, graph.edge_count, graph.basket_count) == (7, 7, 6)
     assert graph.density() == pytest.approx(7 / 21)
@@ -72,7 +71,6 @@ def test_matches_networkx(graph) -> None:
     assert g.degree("whole milk", weight="weight") == 6       # strength: 2+1+1+1+1
 
 
-# =============================================================== measures
 def test_association_measures(graph) -> None:
     a = graph.association("rolls/buns", "cream cheese")
     assert (a.together, a.support, a.confidence, a.lift) == (1, pytest.approx(1 / 6), 0.5,
@@ -128,7 +126,6 @@ def test_unknown_item_suggests_close_matches(graph) -> None:
         graph.recommend("whole milkk")
 
 
-# ============================================================ centrality
 def test_centrality(graph) -> None:
     top = graph.centrality(2)
     assert top[0] == {"item_name": "whole milk", "degree": 5, "degree_centrality": 0.8333,
@@ -142,7 +139,6 @@ def test_centrality_matches_networkx(graph) -> None:
         assert row["degree_centrality"] == pytest.approx(expected[row["item_name"]], abs=1e-4)
 
 
-# ==================================================================== BFS
 def test_bfs_two_hops(graph) -> None:
     assert graph.related_within("soda", max_hops=2) == {"yogurt": 1, "whole milk": 2}
 
@@ -163,7 +159,6 @@ def test_bfs_matches_networkx_shortest_paths(graph) -> None:
         sorted(expected.items(), key=lambda kv: (kv[1], kv[0])))
 
 
-# ================================================================ other
 def test_build_from_plain_lists() -> None:
     graph = ItemCooccurrenceGraph()
     graph.build([["a", "b", "c"], ["a", "b"], [], ["c"]])

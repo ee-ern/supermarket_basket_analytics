@@ -16,7 +16,6 @@ VALID_DUPLICATE_POLICIES = {"aggregate_quantity", "drop", "keep"}
 VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 COLUMN_ROLES = ("member", "date", "item")   # fields every basket dataset must provide
 
-# Settings that must be whole numbers, with their smallest allowed value.
 WHOLE_NUMBER_SETTINGS: dict[tuple[str, str], int] = {
     ("analytics", "top_k"): 1,
     ("analytics", "min_cooccurrence_count"): 1,
@@ -24,7 +23,6 @@ WHOLE_NUMBER_SETTINGS: dict[tuple[str, str], int] = {
     ("logging", "backup_count"): 0,
 }
 
-# Section -> keys that must be present for the application to run.
 REQUIRED_KEYS: dict[str, set[str]] = {
     "paths": {"raw_data", "processed_data", "database", "schema_dir", "charts_dir",
               "exports_dir", "log_file"},
@@ -36,12 +34,7 @@ REQUIRED_KEYS: dict[str, set[str]] = {
 
 
 class ConfigManager:
-    """Reads config.yaml once, validates it, and exposes typed accessors.
-
-    Validating at start-up means a typo in the config fails immediately with a
-    clear message, instead of surfacing later as an obscure KeyError deep in
-    the cleaning or database code.
-    """
+    """Loads config.yaml and checks it when the app starts."""
 
     def __init__(self, config_path: str | Path = DEFAULT_CONFIG_PATH,
                  project_root: str | Path = PROJECT_ROOT) -> None:
@@ -50,7 +43,6 @@ class ConfigManager:
         self._config = self._load()
         self._validate()
 
-    # ------------------------------------------------------------------ loading
     def _load(self) -> dict[str, Any]:
         if not self.config_path.is_file():
             raise ConfigError(f"Config file not found: {self.config_path}")
@@ -104,7 +96,6 @@ class ConfigManager:
         if any(not name for name in names) or len(set(names)) != len(names):
             raise ConfigError("dataset.columns must give three different, non-empty names.")
 
-    # ---------------------------------------------------------------- accessors
     def get(self, section: str, key: str) -> Any:
         """Return a raw config value, e.g. get('analytics', 'top_k')."""
         try:

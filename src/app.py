@@ -1,8 +1,4 @@
-"""Composition root: creates every component once and connects them.
-
-The UI (and main.py) only talk to BasketApp, so no other class needs to know
-how the others are built. Everything is configured from config.yaml.
-"""
+"""Creates the app's components once and connects them."""
 
 from __future__ import annotations
 
@@ -33,13 +29,8 @@ class BasketApp:
         self._graph: ItemCooccurrenceGraph | None = None
         self._graph_at_change: int | None = None
 
-    # ------------------------------------------------------------- pipeline
     def load_dataset(self, csv_path: str | Path | None = None) -> CleaningResult:
-        """Load a CSV (default: paths.raw_data), clean it, save it and store it in SQLite.
-
-        Any file with the configured member/date/item columns can be loaded;
-        the database is replaced with its contents.
-        """
+        """Load a CSV (default from config), clean it and replace the database contents."""
         path = Path(csv_path) if csv_path else self.config.path("raw_data")
         raw = DataLoader(path, self.config.required_columns).load()
         result = DataCleaner.from_config(self.config).clean(raw)
@@ -55,7 +46,6 @@ class BasketApp:
     def has_data(self) -> bool:
         return self.repository.summary_counts()["baskets"] > 0
 
-    # ---------------------------------------------------------------- graph
     @property
     def graph(self) -> ItemCooccurrenceGraph:
         """Co-occurrence graph of the current data, rebuilt only when the data changed."""
@@ -65,7 +55,6 @@ class BasketApp:
             self._graph_at_change = changes
         return self._graph
 
-    # ------------------------------------------------------------- settings
     @property
     def top_k(self) -> int:
         return self.config.top_k

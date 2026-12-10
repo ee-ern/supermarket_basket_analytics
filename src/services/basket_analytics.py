@@ -20,12 +20,7 @@ logger = ActivityLogger.get_logger("BasketAnalytics")
 
 @dataclass(frozen=True)
 class BasketFilter:
-    """Criteria for filtering basket lines. Every field is optional.
-
-    Filters combine with AND. Basket size is the number of distinct items in
-    the whole basket, measured before any item filter is applied, so
-    "baskets of 3+ items that contain milk" works as expected.
-    """
+    """Optional filter criteria, combined with AND. Basket size counts distinct items."""
 
     member_id: int | None = None
     item: str | None = None          # part of an item name, e.g. "milk"
@@ -46,7 +41,6 @@ class BasketFilter:
         return ", ".join(f"{name}={value}" for name, value in self.active().items()) \
             or "no filters"
 
-    # ------------------------------------------------------------ validation
     def validate(self) -> None:
         """Raise DataValidationError if any criterion is impossible."""
         self._check_whole_numbers()
@@ -83,7 +77,6 @@ class BasketFilter:
             raise DataValidationError("Start date is after end date.")
 
 
-# How each criterion selects rows: (lines, value, basket sizes per line) -> True/False per line.
 _FilterRule = Callable[[pd.DataFrame, Any, pd.Series], pd.Series]
 FILTER_RULES: dict[str, _FilterRule] = {
     "member_id": lambda lines, value, sizes: lines["member_id"] == value,
@@ -99,22 +92,13 @@ FILTER_RULES: dict[str, _FilterRule] = {
 
 
 class BasketAnalytics:
-    """Answers the brief's analytical questions from whatever is in the database.
-
-    Nothing here assumes a particular dataset: items, members, dates and years
-    are all read from the data, and ranking sizes come from config.yaml.
-
-    It reads every basket line through the repository (lines_frame) and works
-    on that DataFrame with pandas. The data reloads itself automatically
-    whenever the database has changed (records added, edited, deleted or
-    reloaded), so results always match what is stored.
-    Every method returns a DataFrame or dict, ready for the CLI, charts or export.
-    """
+    """Analysis of the basket data. Reloads automatically when the database changes."""
 
     def __init__(self, repository: BasketRepository, default_n: int | None = None,
                  min_pair_count: int = 1) -> None:
         """default_n: rows returned by rankings when no n is given (None = all rows).
-        min_pair_count: pairs seen in fewer baskets are ignored (1 = keep all)."""
+        min_pair_count: pairs seen in fewer baskets are ignored (1 = keep all).
+        """
         self.repository = repository
         self.default_n = default_n
         self.min_pair_count = min_pair_count
@@ -128,7 +112,6 @@ class BasketAnalytics:
                    min_pair_count=config.min_cooccurrence_count)
 
     def _change_counter(self) -> int:
-        # SQLite counts every row inserted, updated or deleted on this connection.
         return self.repository.db.connection.total_changes
 
     def refresh(self) -> None:
@@ -144,7 +127,6 @@ class BasketAnalytics:
             self.refresh()
         return self._lines
 
-    # ------------------------------------------------------------- helpers
     def _basket_sizes(self, lines: pd.DataFrame | None = None) -> pd.Series:
         """Distinct items per basket, indexed by basket_id."""
         data = self.lines if lines is None else lines
@@ -159,13 +141,8 @@ class BasketAnalytics:
             raise DataValidationError(f"Number of results must be a positive whole number: {n}")
         return table.head(n).reset_index(drop=True)
 
-    # ======================================================== data coverage
     def available_range(self) -> dict[str, Any]:
-        """What the database currently holds: date span, years and months present.
-
-        The CLI shows this so users can choose sensible filter values for
-        whatever data is loaded.
-        """
+        """First and last date, and the years and months in the data."""
         if self.lines.empty:
             return {"first_date": None, "last_date": None, "years": [], "months": []}
         dates = self.lines["purchase_date"]
@@ -173,7 +150,6 @@ class BasketAnalytics:
                 "years": sorted(int(year) for year in dates.dt.year.unique()),
                 "months": sorted(dates.dt.to_period("M").astype(str).unique())}
 
-    # ============================================================ overview
     def overview(self) -> dict[str, Any]:
         """Headline numbers for the whole dataset."""
         if self.lines.empty:
@@ -194,12 +170,8 @@ class BasketAnalytics:
             "avg_baskets_per_member": round(baskets / members, 2),
         }
 
-    # =============================================================== items
     def item_frequencies(self, lines: pd.DataFrame | None = None) -> pd.DataFrame:
-        """Every item with the baskets it appears in and units bought.
-
-        lines: a subset (e.g. a filter result) to analyse instead of all data.
-        """
+        """Baskets and units per item, for all lines or a given subset."""
         lines = self.lines if lines is None else lines
         table = (lines.groupby("item_name")
                  .agg(baskets=("basket_id", "nunique"), total_quantity=("quantity", "sum"))
@@ -218,7 +190,6 @@ class BasketAnalytics:
         return self._head(self.item_frequencies()
                           .sort_values(["baskets", "item_name"], ascending=[True, True]), n)
 
-    # ============================================================= members
     def purchases_per_member(self) -> pd.DataFrame:
         """Baskets, distinct items and units bought by each member, most active first."""
         return (self.lines.groupby("member_id")
@@ -240,7 +211,6 @@ class BasketAnalytics:
                 "median": float(baskets.median()), "min": int(baskets.min()),
                 "max": int(baskets.max())}
 
-    # ================================================================ time
     def monthly_activity(self) -> pd.DataFrame:
         """Baskets, active members and units per calendar month."""
         data = self.lines.assign(month=self.lines["purchase_date"].dt.to_period("M").astype(str))
@@ -263,7 +233,6 @@ class BasketAnalytics:
         return pd.DataFrame({"weekday": order,
                              "baskets": [int(counts.get(day, 0)) for day in order]})
 
-    # ============================================================= baskets
     def basket_size_distribution(self) -> pd.DataFrame:
         """How many baskets have 1, 2, 3 ... distinct items, with percentages."""
         sizes = self._basket_sizes()
@@ -278,7 +247,6 @@ class BasketAnalytics:
                 "median": float(sizes.median()), "min": int(sizes.min()),
                 "max": int(sizes.max())}
 
-    # ======================================================= relationships
     def common_pairs(self, n: int | None = None, min_count: int | None = None) -> pd.DataFrame:
         """Most common item pairs, computed in SQL by the repository (self-join)."""
         rows = self.repository.item_pairs(
@@ -287,12 +255,7 @@ class BasketAnalytics:
         return self._head(table, n)
 
     def also_bought(self, item: str, n: int | None = None) -> pd.DataFrame:
-        """"Customers who bought X also bought ..." with confidence.
-
-        confidence = baskets with X and Y / baskets with X
-        (the share of X's baskets that also contain Y). Phase 5's graph adds
-        lift, which corrects for items that are popular everywhere.
-        """
+        """Items most often bought with `item`, with confidence."""
         name = DataCleaner.standardise_item_name(item)
         baskets_with_item = self.lines.loc[self.lines["item_name"] == name, "basket_id"].unique()
         if len(baskets_with_item) == 0:
@@ -305,7 +268,6 @@ class BasketAnalytics:
         return self._head(table.sort_values(["baskets_together", "item_name"],
                                             ascending=[False, True]), n)
 
-    # ============================================================= filters
     def filter(self, criteria: BasketFilter) -> pd.DataFrame:
         """Basket lines matching every criterion that was set (combined with AND)."""
         criteria.validate()

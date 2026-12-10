@@ -34,7 +34,6 @@ def analytics(sample_csv_path: Path):
     db.close()
 
 
-# ================================================================ overview
 def test_overview(analytics, sample_expected) -> None:
     overview = analytics.overview()
     assert overview["basket_lines"] == sample_expected["rows_after_aggregation"]
@@ -48,7 +47,6 @@ def test_overview(analytics, sample_expected) -> None:
     assert overview["avg_baskets_per_member"] == 1.2         # 6 baskets / 5 members
 
 
-# =================================================================== items
 def test_top_items(analytics) -> None:
     top = analytics.top_items(3)
     assert top["item_name"].tolist() == ["whole milk", "rolls/buns", "yogurt"]
@@ -78,7 +76,6 @@ def test_bad_result_count_rejected(analytics, bad_n) -> None:
         analytics.top_items(bad_n)
 
 
-# ================================================================= members
 def test_purchases_per_member(analytics) -> None:
     table = analytics.purchases_per_member()
     assert table["member_id"].tolist() == [1001, 1002, 1003, 1004, 1005]
@@ -95,7 +92,6 @@ def test_member_purchase_summary(analytics) -> None:
         "members": 5, "mean": 1.2, "median": 1.0, "min": 1, "max": 2}
 
 
-# ==================================================================== time
 def test_monthly_activity(analytics) -> None:
     table = analytics.monthly_activity()
     assert table["month"].tolist() == ["2015-01", "2015-02", "2015-03", "2015-04"]
@@ -123,7 +119,6 @@ def test_weekday_activity(analytics) -> None:
     assert sum(counts.values()) == 6
 
 
-# ================================================================= baskets
 def test_basket_size_distribution(analytics) -> None:
     table = analytics.basket_size_distribution()
     assert table.to_dict("list") == {"basket_size": [2, 3], "baskets": [5, 1],
@@ -135,7 +130,6 @@ def test_basket_size_stats(analytics) -> None:
         "baskets": 6, "mean": 2.17, "median": 2.0, "min": 2, "max": 3}
 
 
-# =========================================================== relationships
 def test_common_pairs(analytics) -> None:
     pairs = analytics.common_pairs(1)
     assert pairs.loc[0, ["item_a", "item_b", "baskets"]].tolist() == \
@@ -155,7 +149,6 @@ def test_also_bought_unknown_item(analytics) -> None:
         analytics.also_bought("caviar")
 
 
-# ================================================================= filters
 @pytest.mark.parametrize("criteria, expected_lines", [
     (BasketFilter(), 13),
     (BasketFilter(member_id=1001), 4),
@@ -200,7 +193,6 @@ def test_filter_describe() -> None:
     assert BasketFilter(year=2015, item="").active() == {"year": 2015}
 
 
-# ================================================================= refresh
 def test_analytics_follows_database_changes_automatically(analytics) -> None:
     basket_id = analytics.repository.add_basket(2000, "2015-06-01")
     analytics.repository.add_item(basket_id, "soda", 3)

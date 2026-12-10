@@ -1,9 +1,4 @@
-"""Reusable building blocks for the web dashboard: interactive charts and tables.
-
-Every chart takes a DataFrame from the analytics layer and returns an Altair
-chart with hover tooltips. One colour for single-series charts keeps the
-dashboard consistent and readable for colour-blind users.
-"""
+"""Charts and tables shared by the dashboard pages."""
 
 from __future__ import annotations
 
@@ -26,11 +21,7 @@ def _tooltip(table: pd.DataFrame) -> list[alt.Tooltip]:
 
 def bar_chart(table: pd.DataFrame, category: str, value: str, title: str,
               horizontal: bool = True, order: str | None = "descending") -> None:
-    """Bar chart with hover details. Horizontal bars suit long item names.
-
-    order: "descending" (biggest first), "ascending" (smallest first) or None
-    (keep the table's own order, e.g. Monday..Sunday).
-    """
+    """Bar chart with tooltips. order: "descending", "ascending" or None (keep table order)."""
     if table.empty:
         st.info("No data to chart.")
         return
@@ -109,19 +100,33 @@ def insights(lines: list[str]) -> None:
 
 STYLE = """
 <style>
-  /* Tighter top spacing and a softer look for cards, tables and forms. */
   .block-container {padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1300px;}
   [data-testid="stMetric"] {background: #ffffff; border-radius: 12px;}
   [data-testid="stMetricValue"] {font-weight: 600;}
-  [data-testid="stSidebar"] {border-right: 1px solid #e6e6e6;}
+  [data-testid="stSidebar"] {background: #ffffff; border-right: 1px solid #e6e6e6;}
   [data-testid="stForm"] {border-radius: 12px; background: #fafbfc;}
   h1 {font-weight: 700; letter-spacing: -0.02em;}
+
+  /* sidebar links: icon + label rows */
+  [class*="st-key-nav_"] {margin-bottom: -10px;}
+  [class*="st-key-nav_"] button {padding: 0.6rem 0.8rem; border-radius: 10px; color: #191919;}
+  [class*="st-key-nav_"] button:hover {background: #f2f4f7; color: #191919;}
+  [class*="st-key-nav_"] button > div {width: 100%; justify-content: flex-start;}
+  [class*="st-key-nav_"] button > div > span {gap: 0.9rem;}
+  [class*="st-key-nav_"] button p {font-size: 1.05rem;}
+  [class*="st-key-nav_"] [data-testid="stIconMaterial"] {font-size: 1.5rem;}
 </style>
 """
 
 
 def apply_style() -> None:
     st.markdown(STYLE, unsafe_allow_html=True)
+
+
+def highlight_nav(key: str) -> None:
+    """Mark the current page's sidebar link."""
+    st.markdown(f"<style>.st-key-{key} button {{background: #e8f1fc; font-weight: 600;}}"
+                f".st-key-{key} button p {{font-weight: 600;}}</style>", unsafe_allow_html=True)
 
 
 def csv_download(frame: pd.DataFrame, file_name: str, label: str = "Download CSV",

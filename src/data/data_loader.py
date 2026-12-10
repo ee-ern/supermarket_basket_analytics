@@ -15,13 +15,7 @@ if TYPE_CHECKING:
 
 
 class DataLoader:
-    """Reads the dataset from CSV and validates its columns.
-
-    The loader deliberately does *no* cleaning: every value is read as text,
-    exactly as it appears in the file. Interpreting values (dates, member
-    numbers, item spellings) is the DataCleaner's job, so each class has one
-    responsibility and the raw data stays inspectable.
-    """
+    """Reads the CSV as text and checks the required columns are there."""
 
     def __init__(self, path: str | Path, required_columns: list[str]) -> None:
         self.path = Path(path)
@@ -33,11 +27,7 @@ class DataLoader:
         return cls(config.path("raw_data"), config.required_columns)
 
     def load(self) -> pd.DataFrame:
-        """Return the required columns as a DataFrame of strings.
-
-        Raises DataValidationError if the file is missing, empty, has no data
-        rows, or lacks a required column.
-        """
+        """Return the required columns, or raise DataValidationError."""
         df = self._read_csv()
         self._check_columns(df)
         self._log.info("Loaded %d rows from %s", len(df), self.path)
@@ -48,9 +38,7 @@ class DataLoader:
         if not self.path.is_file():
             raise DataValidationError(f"Dataset not found: {self.path}")
         try:
-            # dtype=str + keep_default_na=False: otherwise pandas would turn "1001"
-            # into an int and text such as "NA" or "null" into missing values
-            # before the cleaner can inspect them.
+            # read everything as text so the cleaner sees the raw values
             df = pd.read_csv(self.path, dtype=str, keep_default_na=False)
         except pd.errors.EmptyDataError as exc:
             raise DataValidationError(f"Dataset file is empty: {self.path}") from exc

@@ -15,14 +15,7 @@ DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 class ActivityLogger:
-    """Wraps Python's logging module with one shared, configured logger.
-
-    - Everything at `level` and above goes to a rotating log file.
-    - Only `console_level` and above is echoed to the terminal that runs the
-      dashboard, so it is not cluttered with INFO messages.
-    - `log_action` records what the user did, which satisfies the
-      "log user activity" extension and gives an audit trail for testing.
-    """
+    """Writes app messages and user actions to a rotating log file."""
 
     LOGGER_NAME = "basket_analytics"
 
@@ -35,8 +28,7 @@ class ActivityLogger:
         self.logger.setLevel(logging.DEBUG)   # handlers do the filtering
         self.logger.propagate = False
 
-        # Re-creating the logger (e.g. in tests, or after a config reload)
-        # must not stack handlers, or every message would be written twice.
+        # remove old handlers so messages aren't written twice
         for handler in list(self.logger.handlers):
             handler.close()
             self.logger.removeHandler(handler)
@@ -67,11 +59,7 @@ class ActivityLogger:
 
     @staticmethod
     def get_logger(component: str) -> logging.Logger:
-        """Child logger for a component, e.g. get_logger('DataCleaner').
-
-        Messages appear as 'basket_analytics.DataCleaner' in the log, so you
-        can see which class wrote each line.
-        """
+        """Logger for one class, so each log line shows where it came from."""
         return logging.getLogger(f"{ActivityLogger.LOGGER_NAME}.{component}")
 
     def log_action(self, action: str, **details: Any) -> None:

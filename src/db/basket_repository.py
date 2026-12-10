@@ -16,7 +16,6 @@ from src.db.database_manager import DatabaseManager
 
 logger = ActivityLogger.get_logger("BasketRepository")
 
-# One row per product in a basket, with everything a caller needs to read it.
 _LINES_SELECT = """
     SELECT b.basket_id, b.member_id, b.purchase_date, i.item_name, bi.quantity
     FROM basket_items AS bi
@@ -25,8 +24,7 @@ _LINES_SELECT = """
 """
 
 
-# Ready-made queries offered by the "Run SQL queries" menu (read-only).
-# They are also the project's example SQL deliverable: each shows a different technique.
+# Example queries shown on the SQL page
 EXAMPLE_QUERIES: dict[str, str] = {
     "Baskets and units per year (GROUP BY on a date part)": """
         SELECT strftime('%Y', b.purchase_date) AS year,
@@ -64,18 +62,11 @@ EXAMPLE_QUERIES: dict[str, str] = {
 
 
 class BasketRepository:
-    """The only class that writes SQL about baskets (the repository pattern).
-
-    Analytics, algorithms and the CLI call these methods instead of writing
-    SQL themselves, so the database design can change in one place.
-    Every value that comes from outside goes through a ? parameter, never
-    string formatting, which prevents SQL injection.
-    """
+    """All SQL for reading and changing basket data. Values are always passed as ? parameters."""
 
     def __init__(self, db: DatabaseManager) -> None:
         self.db = db
 
-    # ================================================================ helpers
     @staticmethod
     def _iso_date(value: str | date | datetime) -> str:
         """Accept a date, datetime or 'YYYY-MM-DD' text; return 'YYYY-MM-DD'."""
@@ -122,29 +113,22 @@ class BasketRepository:
         if row is None:
             raise DatabaseError(f"Basket {basket_id} does not exist.")
 
-    # =================================================================== load
     def load_cleaned_data(self, cleaned: pd.DataFrame) -> dict[str, int]:
-        """Replace all data with the cleaned dataset, in one transaction.
-
-        Steps: clear tables -> members -> items -> baskets -> basket_items.
-        executemany sends each table in one batch, and the single transaction
-        means a failure part-way leaves the previous data untouched.
-        """
+        """Replace everything in the database with the cleaned data, in one transaction."""
         missing = set(CLEAN_COLUMNS) - set(cleaned.columns)
         if missing:
             raise DataValidationError(f"Cleaned data is missing columns: {sorted(missing)}")
 
         df = cleaned.copy()
         df["purchase_date"] = pd.to_datetime(df["purchase_date"]).dt.strftime("%Y-%m-%d")
-        # The table stores one row per item per basket. If the 'keep' policy left
-        # repeated rows, their quantities are added together here.
+        # one row per item per basket, so repeated rows are summed
         lines = (df.groupby(["member_number", "purchase_date", "item"], as_index=False)
                    ["quantity"].sum())
         basket_keys = lines[["member_number", "purchase_date"]].drop_duplicates()
 
         with self.db.transaction() as con:
-            for table in ("basket_items", "baskets", "items", "members"):   # children first
-                con.execute(f"DELETE FROM {table}")                        # fixed names, safe
+            for table in ("basket_items", "baskets", "items", "members"):
+                con.execute(f"DELETE FROM {table}")
             con.executemany("INSERT INTO members (member_id) VALUES (?)",
                             [(int(m),) for m in sorted(lines["member_number"].unique())])
             con.executemany("INSERT INTO items (item_name) VALUES (?)",
@@ -152,7 +136,6 @@ class BasketRepository:
             con.executemany("INSERT INTO baskets (member_id, purchase_date) VALUES (?, ?)",
                             [(int(m), d) for m, d in basket_keys.itertuples(index=False)])
 
-            # Map the natural keys to the ids SQLite just generated.
             basket_ids = {(r["member_id"], r["purchase_date"]): r["basket_id"]
                           for r in con.execute("SELECT basket_id, member_id, purchase_date "
                                                "FROM baskets")}
@@ -167,7 +150,6 @@ class BasketRepository:
         logger.info("Loaded cleaned data: %s", counts)
         return counts
 
-    # ================================================================= create
     def add_basket(self, member_id: int, purchase_date: str | date) -> int:
         """Create an empty basket (and the member if new); return its basket_id."""
         member = self._positive_int(member_id, "Member number")
@@ -185,11 +167,7 @@ class BasketRepository:
         return int(basket_id)
 
     def add_item(self, basket_id: int, item_name: str, quantity: int = 1) -> int:
-        """Add an item to a basket (creating the item if new); return its new quantity.
-
-        If the item is already in the basket, the quantity is added to it
-        (an "upsert"), matching how repeated purchases were cleaned.
-        """
+        """Add an item to a basket; if it is already there, add to its quantity."""
         qty = self._positive_int(quantity, "Quantity")
         name = self._clean_name(item_name)
         with self.db.transaction() as con:
@@ -205,7 +183,6 @@ class BasketRepository:
         logger.info("Basket %s: %s quantity now %s", basket_id, name, new_qty)
         return int(new_qty)
 
-    # =================================================================== read
     def get_basket(self, basket_id: int) -> dict[str, Any] | None:
         """One basket with its items, or None if it does not exist."""
         header = self.db.query("SELECT basket_id, member_id, purchase_date FROM baskets "
@@ -229,11 +206,7 @@ class BasketRepository:
     def search(self, member_id: int | None = None, item: str | None = None,
                date_from: str | date | None = None, date_to: str | date | None = None,
                limit: int | None = None) -> list[sqlite3.Row]:
-        """Basket lines matching every filter given (all optional, combined with AND).
-
-        item matches part of a name ('milk' finds 'whole milk' and 'uht-milk').
-        The WHERE clause is built from fixed text; only ? placeholders carry values.
-        """
+        """Basket lines matching the given filters. `item` matches part of a name."""
         conditions: list[str] = []
         params: list[Any] = []
         if member_id is not None:
@@ -265,7 +238,6 @@ class BasketRepository:
         return pd.read_sql_query(_LINES_SELECT + " ORDER BY b.basket_id, i.item_name",
                                  self.db.connection, parse_dates=["purchase_date"])
 
-    # ================================================================= update
     def update_quantity(self, basket_id: int, item_name: str, quantity: int) -> None:
         """Set the quantity of an item already in a basket."""
         qty = self._positive_int(quantity, "Quantity")
@@ -288,7 +260,6 @@ class BasketRepository:
             raise DatabaseError(f"Basket {basket_id} does not exist.")
         logger.info("Basket %s moved to %s", basket_id, day)
 
-    # ================================================================= delete
     def remove_item(self, basket_id: int, item_name: str) -> None:
         """Remove one item from a basket."""
         name = self._clean_name(item_name)
@@ -309,7 +280,6 @@ class BasketRepository:
             raise DatabaseError(f"Basket {basket_id} does not exist.")
         logger.info("Deleted basket %s", basket_id)
 
-    # ========================================================= summary SQL
     def summary_counts(self) -> dict[str, int]:
         """Headline numbers for the dataset as stored."""
         row = self.db.query(
@@ -327,15 +297,8 @@ class BasketRepository:
         return " LIMIT ?", (self._positive_int(limit, "Limit"),)
 
 
-
-
-
     def item_pairs(self, limit: int | None = None, min_count: int = 1) -> list[sqlite3.Row]:
-        """Pairs of items bought in the same basket, most common first (self-join).
-
-        a.item_id < b.item_id counts each pair once, not as (A,B) and (B,A).
-        min_count = 1 keeps every pair; all pairs are returned unless limited.
-        """
+        """Pairs of items bought in the same basket, most common first."""
         limit_sql, limit_params = self._limit_clause(limit)
         return self.db.query(
             "SELECT ia.item_name AS item_a, ib.item_name AS item_b, COUNT(*) AS baskets "
@@ -347,13 +310,8 @@ class BasketRepository:
             f"ORDER BY baskets DESC, item_a, item_b{limit_sql}",
             (self._positive_int(min_count, "Minimum count"), *limit_params))
 
-    # ================================================== user-written SQL (menu)
     def run_read_only_query(self, sql: str) -> list[sqlite3.Row]:
-        """Run SQL typed by the user, with writes blocked.
-
-        PRAGMA query_only makes SQLite itself refuse INSERT/UPDATE/DELETE/DROP,
-        which is safer than trying to inspect the text of the query.
-        """
+        """Run SQL typed by the user, with writes blocked by PRAGMA query_only."""
         if not sql or not sql.strip():
             raise DataValidationError("Query is empty.")
         con = self.db.connection

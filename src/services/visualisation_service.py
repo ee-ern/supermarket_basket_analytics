@@ -18,7 +18,6 @@ from src.core.exceptions import DataValidationError  # noqa: E402
 
 logger = ActivityLogger.get_logger("VisualisationService")
 
-# One consistent, colour-blind-safe style (single series -> one hue, no legend).
 SERIES = "#257de0"          # main series colour
 ACCENT = "#f47230"          # highlight (e.g. the mean line)
 TEXT = "#191919"
@@ -38,18 +37,12 @@ plt.rcParams.update({
 
 
 class VisualisationService:
-    """Creates the project's charts as PNG files in charts_dir.
-
-    Each method takes a DataFrame produced by BasketAnalytics (or the graph),
-    so the charts work for any dataset loaded into the database. Titles and
-    subtitles are built from the data (counts, date range), never typed in.
-    """
+    """Saves PNG charts of the analysis to charts_dir."""
 
     def __init__(self, charts_dir: str | Path) -> None:
         self.charts_dir = Path(charts_dir)
         self.charts_dir.mkdir(parents=True, exist_ok=True)
 
-    # ---------------------------------------------------------------- helpers
     @staticmethod
     def _require(table: pd.DataFrame, columns: list[str], chart: str) -> None:
         if table.empty:
@@ -84,7 +77,6 @@ class VisualisationService:
                             xytext=(0, 3), textcoords="offset points", ha="center",
                             fontsize=8, color=MUTED)
 
-    # ================================================================= charts
     def top_items_chart(self, top_items: pd.DataFrame, total_baskets: int) -> Path:
         """Horizontal bars: items in the most baskets (biggest at the top)."""
         self._require(top_items, ["item_name", "baskets"], "top items")
@@ -171,11 +163,7 @@ class VisualisationService:
 
     def network_chart(self, graph: ItemCooccurrenceGraph, top_items: int = 20,
                       max_edges: int = 40) -> Path:
-        """Co-occurrence network of the most frequent items.
-
-        Node size = baskets containing the item; edge width = baskets shared.
-        Only the strongest max_edges links are drawn so the picture stays readable.
-        """
+        """Network of the most bought items; line width shows how often two are bought together."""
         import networkx as nx
 
         if graph.node_count == 0:
@@ -198,7 +186,7 @@ class VisualisationService:
         nx.draw_networkx_nodes(g, positions, ax=ax, node_color=SERIES, edgecolors="white",
                                linewidths=1.5,
                                node_size=[150 + 1800 * s / max(sizes) for s in sizes])
-        # Label below each circle; bigger circles push their label further down.
+        # put labels under the circles
         biggest = max(sizes)
         label_positions = {node: (x, y - 0.05 - 0.07 * graph.baskets_with(node) / biggest)
                            for node, (x, y) in positions.items()}
@@ -209,7 +197,6 @@ class VisualisationService:
                           "Circle size = baskets with the item. Line width = baskets "
                           "containing both items.")
 
-    # ================================================================== all
     def create_all(self, analytics, graph: ItemCooccurrenceGraph,
                    n: int = 10) -> list[Path]:
         """Draw every chart from the current database; return the file paths."""

@@ -32,7 +32,6 @@ def loaded(sample_csv_path: Path):
     db.close()
 
 
-# ================================================================= charts
 def test_create_all_charts(loaded, tmp_path: Path) -> None:
     analytics, graph, _ = loaded
     paths = VisualisationService(tmp_path / "charts").create_all(analytics, graph, n=5)
@@ -60,9 +59,6 @@ def test_create_all_on_empty_database(tmp_path: Path) -> None:
     with pytest.raises(DataValidationError, match="empty"):
         VisualisationService(tmp_path).create_all(analytics, ItemCooccurrenceGraph())
     db.close()
-
-
-# ================================================================ exports
 
 
 def test_full_excel_report(loaded, tmp_path: Path) -> None:

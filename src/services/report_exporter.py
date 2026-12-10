@@ -22,10 +22,7 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 class ReportExporter:
-    """Writes Excel reports to timestamped files in exports_dir.
-
-    Timestamps in file names mean an export never overwrites an earlier one.
-    """
+    """Saves Excel reports to exports_dir with a timestamp in the name."""
 
     def __init__(self, exports_dir: str | Path) -> None:
         self.exports_dir = Path(exports_dir)
@@ -41,7 +38,6 @@ class ReportExporter:
             counter += 1
         return path
 
-    # ---------------------------------------------------------------- Excel
     def export_excel(self, sheets: dict[str, pd.DataFrame], name: str) -> Path:
         """Save several tables as sheets of one .xlsx file, with readable column widths."""
         sheets = {title: table for title, table in sheets.items() if not table.empty}
@@ -61,7 +57,6 @@ class ReportExporter:
         logger.info("Exported Excel report with %s sheets to %s", len(sheets), path)
         return path
 
-    # ----------------------------------------------------------- full report
     @staticmethod
     def _key_values(values: dict[str, Any]) -> pd.DataFrame:
         return pd.DataFrame({"measure": [k.replace("_", " ") for k in values],

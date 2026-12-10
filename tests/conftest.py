@@ -14,7 +14,6 @@ from src.core.config_manager import DEFAULT_CONFIG_PATH, ConfigManager
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
-# --------------------------------------------------------------------- data
 @pytest.fixture
 def sample_csv_path() -> Path:
     """A 16-row CSV that deliberately contains every data problem we handle.
@@ -50,7 +49,6 @@ def sample_expected() -> dict[str, int]:
     }
 
 
-# ------------------------------------------------------------------- config
 @pytest.fixture
 def config_data() -> dict:
     """A fresh, editable copy of the real config.yaml contents."""
@@ -74,7 +72,6 @@ def tmp_config(tmp_path: Path, config_data: dict,
     return ConfigManager(write_config(config_data), project_root=tmp_path)
 
 
-# ----------------------------------------------------------------- database
 @pytest.fixture
 def memory_db() -> Iterator[sqlite3.Connection]:
     """An empty in-memory SQLite database with foreign keys enforced."""
