@@ -1,4 +1,4 @@
-"""PNG charts for the report."""
+# PNG charts for the report.
 
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ class VisualisationService:
 
     def network_chart(self, graph: ItemCooccurrenceGraph, top_items: int = 20,
                       max_edges: int = 40) -> Path:
-        """Top items as a network; thicker line = bought together more."""
+        # Top items as a network; thicker line = bought together more.
         import networkx as nx
 
         if graph.node_count == 0:

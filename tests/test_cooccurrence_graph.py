@@ -1,13 +1,11 @@
-"""Tests for ItemCooccurrenceGraph.
-
-Worked out by hand for the 6 sample baskets:
-  baskets per item: whole milk 5, rolls/buns 2, yogurt 2, the other four 1 each
-  edges (weight):   whole milk-rolls/buns 2, and weight 1 for
-                    whole milk-yogurt, whole milk-cream cheese, cream cheese-rolls/buns,
-                    soda-yogurt, whole milk-tropical fruit, whole milk-uht-milk
-  lift(rolls/buns -> cream cheese) = (1/2) / (1/6) = 3.0
-  lift(rolls/buns -> whole milk)   = (2/2) / (5/6) = 1.2
-"""
+# Tests for ItemCooccurrenceGraph.
+# Worked out by hand for the 6 sample baskets:
+#   baskets per item: whole milk 5, rolls/buns 2, yogurt 2, the other four 1 each
+#   edges (weight):   whole milk-rolls/buns 2, and weight 1 for
+#                     whole milk-yogurt, whole milk-cream cheese, cream cheese-rolls/buns,
+#                     soda-yogurt, whole milk-tropical fruit, whole milk-uht-milk
+#   lift(rolls/buns -> cream cheese) = (1/2) / (1/6) = 3.0
+#   lift(rolls/buns -> whole milk)   = (2/2) / (5/6) = 1.2
 
 from pathlib import Path
 
@@ -97,7 +95,7 @@ def test_recommend_min_count(graph) -> None:
 
 
 def test_recommend_matches_sorting_everything(graph) -> None:
-    """The heap must give the same answer as a full sort, just faster."""
+    # The heap must give the same answer as a full sort, just faster.
     heap = graph.recommend("whole milk", k=5, ranking="confidence")
     every = sorted((graph.association("whole milk", y) for y in graph.neighbours("whole milk")),
                    key=lambda a: (-a.confidence, -a.together, a.other))[:5]

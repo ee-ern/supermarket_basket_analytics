@@ -1,4 +1,4 @@
-"""Tests for ConfigManager."""
+# Tests for ConfigManager.
 
 from pathlib import Path
 

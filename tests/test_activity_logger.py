@@ -1,4 +1,4 @@
-"""Tests for ActivityLogger."""
+# Tests for ActivityLogger.
 
 from pathlib import Path
 

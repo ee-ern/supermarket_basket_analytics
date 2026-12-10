@@ -1,4 +1,4 @@
-"""Basket analytics: summary statistics, rankings, trends and filters."""
+# Basket analytics: summary statistics, rankings, trends and filters.
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ logger = ActivityLogger.get_logger("BasketAnalytics")
 
 @dataclass(frozen=True)
 class BasketFilter:
-    """Filter criteria, combined with AND."""
+    # Filter criteria, combined with AND.
 
     member_id: int | None = None
     item: str | None = None          # part of an item name, e.g. "milk"
@@ -32,7 +32,7 @@ class BasketFilter:
     max_size: int | None = None
 
     def active(self) -> dict[str, Any]:
-        """Only the criteria that were set."""
+        # Only the criteria that were set.
         return {f.name: getattr(self, f.name) for f in fields(self)
                 if getattr(self, f.name) not in (None, "")}
 
@@ -90,7 +90,7 @@ FILTER_RULES: dict[str, _FilterRule] = {
 
 
 class BasketAnalytics:
-    """Analysis of the basket data. Reloads when the database changes."""
+    # Analysis of the basket data. Reloads when the database changes.
 
     def __init__(self, repository: BasketRepository, default_n: int | None = None,
                  min_pair_count: int = 1) -> None:
@@ -121,7 +121,7 @@ class BasketAnalytics:
         return self._lines
 
     def _basket_sizes(self, lines: pd.DataFrame | None = None) -> pd.Series:
-        """Distinct items per basket."""
+        # Distinct items per basket.
         data = self.lines if lines is None else lines
         return data.groupby("basket_id")["item_name"].nunique()
 
@@ -161,7 +161,7 @@ class BasketAnalytics:
         }
 
     def item_frequencies(self, lines: pd.DataFrame | None = None) -> pd.DataFrame:
-        """Baskets and units per item."""
+        # Baskets and units per item.
         lines = self.lines if lines is None else lines
         table = (lines.groupby("item_name")
                  .agg(baskets=("basket_id", "nunique"), total_quantity=("quantity", "sum"))
@@ -171,7 +171,7 @@ class BasketAnalytics:
         return table
 
     def top_items(self, n: int | None = None) -> pd.DataFrame:
-        """Counted by baskets, not units."""
+        # Counted by baskets, not units.
         return self._head(self.item_frequencies()
                           .sort_values(["baskets", "item_name"], ascending=[False, True]), n)
 
@@ -231,7 +231,7 @@ class BasketAnalytics:
                 "max": int(sizes.max())}
 
     def common_pairs(self, n: int | None = None, min_count: int | None = None) -> pd.DataFrame:
-        """Done in SQL by the repository."""
+        # Done in SQL by the repository.
         rows = self.repository.item_pairs(
             min_count=self.min_pair_count if min_count is None else min_count)
         table = pd.DataFrame([dict(row) for row in rows], columns=["item_a", "item_b", "baskets"])

@@ -1,4 +1,4 @@
-"""Streamlit dashboard. Run it with: python src/main.py"""
+# Streamlit dashboard. Run it with: python src/main.py
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ class Page:
 
 @st.cache_resource(on_release=BasketApp.close)
 def get_app(config_path: str) -> BasketApp:
-    """Created once; Streamlit reruns this file on every click."""
+    # Created once; Streamlit reruns this file on every click.
     app = BasketApp(ConfigManager(config_path))
     if not app.has_data():
         app.load_dataset()
@@ -48,7 +48,7 @@ def get_app(config_path: str) -> BasketApp:
 
 
 def nav_key(title: str) -> str:
-    """'Filter & analyse' -> 'nav_filter_analyse'."""
+    # 'Filter & analyse' -> 'nav_filter_analyse'.
     return "nav_" + "_".join("".join(c if c.isalnum() else " " for c in title.lower()).split())
 
 
@@ -118,7 +118,7 @@ class Dashboard:
         return st.session_state["page"]
 
     def _done(self, action: str, message: str, **details: object) -> None:
-        """Log a change and show the message after the rerun."""
+        # Log a change and show the message after the rerun.
         st.session_state["flash"] = message
         st.toast(message, icon=":material/check_circle:")
         self.app.logger.log_action(action, source="dashboard", **details)

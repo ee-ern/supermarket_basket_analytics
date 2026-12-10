@@ -1,4 +1,4 @@
-"""Tests for DataLoader."""
+# Tests for DataLoader.
 
 from pathlib import Path
 

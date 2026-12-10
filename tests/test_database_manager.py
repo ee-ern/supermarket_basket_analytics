@@ -1,4 +1,4 @@
-"""Tests for DatabaseManager and the SQL schema."""
+# Tests for DatabaseManager and the SQL schema.
 
 from pathlib import Path
 

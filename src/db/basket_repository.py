@@ -1,4 +1,4 @@
-"""All SQL for basket data."""
+# All SQL for basket data.
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ EXAMPLE_QUERIES: dict[str, str] = {
 
 
 class BasketRepository:
-    """CRUD, search and summary queries. Values always go in as ? parameters."""
+    # CRUD, search and summary queries. Values always go in as ? parameters.
 
     def __init__(self, db: DatabaseManager) -> None:
         self.db = db
@@ -111,7 +111,7 @@ class BasketRepository:
             raise DatabaseError(f"Basket {basket_id} does not exist.")
 
     def load_cleaned_data(self, cleaned: pd.DataFrame) -> dict[str, int]:
-        """Replace the database contents with the cleaned data."""
+        # Replace the database contents with the cleaned data.
         missing = set(CLEAN_COLUMNS) - set(cleaned.columns)
         if missing:
             raise DataValidationError(f"Cleaned data is missing columns: {sorted(missing)}")
@@ -148,7 +148,7 @@ class BasketRepository:
         return counts
 
     def add_basket(self, member_id: int, purchase_date: str | date) -> int:
-        """Create an empty basket and return its id."""
+        # Create an empty basket and return its id.
         member = self._positive_int(member_id, "Member number")
         day = self._iso_date(purchase_date)
         with self.db.transaction() as con:
@@ -164,7 +164,7 @@ class BasketRepository:
         return int(basket_id)
 
     def add_item(self, basket_id: int, item_name: str, quantity: int = 1) -> int:
-        """Adds to the quantity if the item is already there."""
+        # Adds to the quantity if the item is already there.
         qty = self._positive_int(quantity, "Quantity")
         name = self._clean_name(item_name)
         with self.db.transaction() as con:
@@ -253,7 +253,7 @@ class BasketRepository:
         logger.info("Basket %s: removed %s", basket_id, name)
 
     def delete_basket(self, basket_id: int) -> None:
-        """Its lines go too (ON DELETE CASCADE)."""
+        # Its lines go too (ON DELETE CASCADE).
         with self.db.transaction() as con:
             changed = con.execute("DELETE FROM baskets WHERE basket_id = ?",
                                   (basket_id,)).rowcount
@@ -277,7 +277,7 @@ class BasketRepository:
 
 
     def item_pairs(self, limit: int | None = None, min_count: int = 1) -> list[sqlite3.Row]:
-        """Item pairs in the same basket (self-join), most common first."""
+        # Item pairs in the same basket (self-join), most common first.
         limit_sql, limit_params = self._limit_clause(limit)
         return self.db.query(
             "SELECT ia.item_name AS item_a, ib.item_name AS item_b, COUNT(*) AS baskets "
@@ -290,7 +290,7 @@ class BasketRepository:
             (self._positive_int(min_count, "Minimum count"), *limit_params))
 
     def run_read_only_query(self, sql: str) -> list[sqlite3.Row]:
-        """User SQL, read-only."""
+        # User SQL, read-only.
         if not sql or not sql.strip():
             raise DataValidationError("Query is empty.")
         con = self.db.connection

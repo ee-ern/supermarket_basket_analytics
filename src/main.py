@@ -1,4 +1,4 @@
-"""Starts the web dashboard: python src/main.py"""
+# Starts the web dashboard: python src/main.py
 
 from __future__ import annotations
 

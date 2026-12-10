@@ -1,4 +1,4 @@
-"""Tests for DataCleaner and CleaningReport."""
+# Tests for DataCleaner and CleaningReport.
 
 from pathlib import Path
 

@@ -1,4 +1,4 @@
-"""Load the raw basket CSV and check it has the expected structure."""
+# Load the raw basket CSV and check it has the expected structure.
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 
 class DataLoader:
-    """Reads the CSV as text and checks the required columns are there."""
+    # Reads the CSV as text and checks the required columns are there.
 
     def __init__(self, path: str | Path, required_columns: list[str]) -> None:
         self.path = Path(path)

@@ -1,4 +1,4 @@
-"""Streamlit dashboard."""
+# Streamlit dashboard.
 
 from pathlib import Path
 

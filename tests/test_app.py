@@ -1,4 +1,4 @@
-"""Tests for BasketApp (the component wiring), persistence of edits, and main.py."""
+# Tests for BasketApp (the component wiring), persistence of edits, and main.py.
 
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from src.ui import DASHBOARD_PATH
 
 @pytest.fixture
 def app_config(tmp_path: Path, config_data: dict, write_config, sample_csv_path: Path):
-    """Real schema files and the sample CSV as the dataset; every output in tmp_path."""
+    # Real schema files and the sample CSV as the dataset; every output in tmp_path.
     config_data["paths"]["schema_dir"] = str(DEFAULT_SCHEMA_DIR)
     config_data["paths"]["raw_data"] = str(sample_csv_path)
     return ConfigManager(write_config(config_data), project_root=tmp_path)
@@ -21,7 +21,7 @@ def app_config(tmp_path: Path, config_data: dict, write_config, sample_csv_path:
 
 @pytest.fixture
 def app(app_config):
-    """A BasketApp loaded with the sample CSV."""
+    # A BasketApp loaded with the sample CSV.
     application = BasketApp(app_config)
     application.load_dataset()
     yield application
@@ -44,7 +44,7 @@ def test_graph_rebuilds_only_after_changes(app) -> None:
 
 
 def test_edits_are_saved_to_disk_and_change_every_analysis(app_config) -> None:
-    """Add, edit and delete through one app; a brand-new app (like a restart) sees it all."""
+    # Add, edit and delete through one app; a brand-new app (like a restart) sees it all.
     first = BasketApp(app_config)
     first.load_dataset()
     before = first.analytics.overview()

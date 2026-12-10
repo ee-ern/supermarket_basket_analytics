@@ -1,4 +1,4 @@
-"""Tests for the ranking strategies (abstract base class + polymorphism)."""
+# Tests for the ranking strategies (abstract base class + polymorphism).
 
 import pytest
 
@@ -26,7 +26,7 @@ def test_base_class_cannot_be_created() -> None:
 @pytest.mark.parametrize("strategy, expected", [
     (LiftRanking(), 1.8), (ConfidenceRanking(), 0.25), (CountRanking(), 4.0)])
 def test_each_strategy_scores_differently(strategy, expected) -> None:
-    """Same method call, different behaviour: polymorphism."""
+    # Same method call, different behaviour: polymorphism.
     assert strategy.score(SAMPLE) == expected
 
 
@@ -62,7 +62,7 @@ def test_sort_key_breaks_ties_alphabetically() -> None:
 
 
 def test_new_strategy_plugs_into_the_graph(sample_csv_path) -> None:
-    """Open/closed: a new rule works without changing the graph."""
+    # Open/closed: a new rule works without changing the graph.
     import pandas as pd
 
     from src.algorithms.cooccurrence_graph import ItemCooccurrenceGraph

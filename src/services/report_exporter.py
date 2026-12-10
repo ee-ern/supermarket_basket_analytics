@@ -1,4 +1,4 @@
-"""Export every analysis to a multi-sheet Excel report."""
+# Export every analysis to a multi-sheet Excel report.
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class ReportExporter:
         return path
 
     def export_excel(self, sheets: dict[str, pd.DataFrame], name: str) -> Path:
-        """One sheet per table."""
+        # One sheet per table.
         sheets = {title: table for title, table in sheets.items() if not table.empty}
         if not sheets:
             raise DataValidationError("Nothing to export: every table is empty.")

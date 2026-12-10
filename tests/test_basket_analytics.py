@@ -1,11 +1,10 @@
-"""Tests for BasketAnalytics. The 6 cleaned sample baskets:
-  B1 1001 2015-01-01 Thu  whole milk x2, rolls/buns
-  B2 1001 2015-02-15 Sun  whole milk, yogurt
-  B3 1002 2015-01-01 Thu  whole milk, cream cheese, rolls/buns
-  B4 1003 2015-03-20 Fri  soda x2, yogurt
-  B5 1004 2015-04-10 Fri  whole milk, tropical fruit
-  B6 1005 2015-04-10 Fri  whole milk, uht-milk
-"""
+# Tests for BasketAnalytics. The 6 cleaned sample baskets:
+# B1 1001 2015-01-01 Thu  whole milk x2, rolls/buns
+# B2 1001 2015-02-15 Sun  whole milk, yogurt
+# B3 1002 2015-01-01 Thu  whole milk, cream cheese, rolls/buns
+# B4 1003 2015-03-20 Fri  soda x2, yogurt
+# B5 1004 2015-04-10 Fri  whole milk, tropical fruit
+# B6 1005 2015-04-10 Fri  whole milk, uht-milk
 
 from pathlib import Path
 

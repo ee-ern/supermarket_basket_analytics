@@ -1,4 +1,4 @@
-"""Charts and tables shared by the dashboard pages."""
+# Charts and tables shared by the dashboard pages.
 
 from __future__ import annotations
 

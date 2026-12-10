@@ -1,4 +1,4 @@
-"""The item co-occurrence graph and the ranking strategies used for recommendations."""
+# The item co-occurrence graph and the ranking strategies used for recommendations.
 
 from src.algorithms.cooccurrence_graph import Association, ItemCooccurrenceGraph
 from src.algorithms.ranking import (

@@ -1,4 +1,4 @@
-"""Application and user-activity logging."""
+# Application and user-activity logging.
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 class ActivityLogger:
-    """Writes app messages and user actions to a rotating log file."""
+    # Writes app messages and user actions to a rotating log file.
 
     LOGGER_NAME = "basket_analytics"
 

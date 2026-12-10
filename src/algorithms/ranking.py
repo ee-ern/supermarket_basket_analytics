@@ -1,4 +1,4 @@
-"""Ways to rank recommendations: by lift, confidence or count."""
+# Ways to rank recommendations: by lift, confidence or count.
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 
 class RankingStrategy(ABC):
-    """Base class. Higher score ranks first."""
+    # Base class. Higher score ranks first.
 
     name: str = ""
     description: str = ""
@@ -22,10 +22,11 @@ class RankingStrategy(ABC):
 
     @abstractmethod
     def explain(self, association: Association) -> str:
-        """Short sentence for the dashboard."""
+        # Short sentence for the dashboard.
+        pass
 
     def sort_key(self, association: Association) -> tuple[float, int, tuple[int, ...]]:
-        """Score, then baskets together, then A-Z."""
+        # Score, then baskets together, then A-Z.
         return (self.score(association), association.together,
                 alphabetical_first(f"{association.item}|{association.other}"))
 
@@ -78,12 +79,12 @@ RANKINGS: dict[str, RankingStrategy] = {
 
 
 def alphabetical_first(text: str) -> tuple[int, ...]:
-    """So nlargest puts 'apple' before 'banana' on ties."""
+    # So nlargest puts 'apple' before 'banana' on ties.
     return tuple(-ord(ch) for ch in text)
 
 
 def get_ranking(ranking: str | RankingStrategy) -> RankingStrategy:
-    """Strategy object or its name."""
+    # Strategy object or its name.
     if isinstance(ranking, RankingStrategy):
         return ranking
     try:

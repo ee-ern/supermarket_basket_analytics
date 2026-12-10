@@ -1,4 +1,4 @@
-"""Load and validate the project's YAML configuration."""
+# Load and validate the project's YAML configuration.
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ REQUIRED_KEYS: dict[str, set[str]] = {
 
 
 class ConfigManager:
-    """Loads config.yaml and checks it when the app starts."""
+    # Loads config.yaml and checks it when the app starts.
 
     def __init__(self, config_path: str | Path = DEFAULT_CONFIG_PATH,
                  project_root: str | Path = PROJECT_ROOT) -> None:
@@ -96,19 +96,19 @@ class ConfigManager:
             raise ConfigError("dataset.columns must give three different, non-empty names.")
 
     def get(self, section: str, key: str) -> Any:
-        """Return a raw config value, e.g. get('analytics', 'top_k')."""
+        # Return a raw config value, e.g. get('analytics', 'top_k').
         try:
             return self._config[section][key]
         except KeyError as exc:
             raise ConfigError(f"Unknown config value: {section}.{key}") from exc
 
     def path(self, key: str) -> Path:
-        """Return a path from the 'paths' section as an absolute Path."""
+        # Return a path from the 'paths' section as an absolute Path.
         path = Path(self.get("paths", key))
         return path if path.is_absolute() else self.project_root / path
 
     def ensure_output_dirs(self) -> None:
-        """Create output folders if missing."""
+        # Create output folders if missing.
         for key in ("charts_dir", "exports_dir"):
             self.path(key).mkdir(parents=True, exist_ok=True)
         for key in ("log_file", "database", "processed_data"):
@@ -124,13 +124,13 @@ class ConfigManager:
 
     @property
     def column_map(self) -> dict[str, str]:
-        """{'member': <CSV header>, 'date': <CSV header>, 'item': <CSV header>}."""
+        # {'member': <CSV header>, 'date': <CSV header>, 'item': <CSV header>}.
         columns = self.get("dataset", "columns")
         return {role: str(columns[role]).strip() for role in COLUMN_ROLES}
 
     @property
     def required_columns(self) -> list[str]:
-        """The CSV headers the loader must find, in member, date, item order."""
+        # The CSV headers the loader must find, in member, date, item order.
         return list(self.column_map.values())
 
     @property

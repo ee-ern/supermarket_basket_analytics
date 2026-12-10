@@ -1,4 +1,4 @@
-"""App exceptions. All inherit from BasketAppError."""
+# App exceptions. All inherit from BasketAppError.
 
 
 class BasketAppError(Exception):
@@ -6,12 +6,15 @@ class BasketAppError(Exception):
 
 
 class ConfigError(BasketAppError):
-    """The configuration file is missing or invalid."""
+    # The configuration file is missing or invalid.
+    pass
 
 
 class DataValidationError(BasketAppError):
-    """The input dataset does not have the expected structure or values."""
+    # The input dataset does not have the expected structure or values.
+    pass
 
 
 class DatabaseError(BasketAppError):
-    """A database operation failed or was given invalid input."""
+    # A database operation failed or was given invalid input.
+    pass

@@ -1,4 +1,4 @@
-"""Tests for charts and Excel export."""
+# Tests for charts and Excel export.
 
 from pathlib import Path
 

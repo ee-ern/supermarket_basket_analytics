@@ -1,4 +1,4 @@
-"""SQLite connection, schema set-up and transactions."""
+# SQLite connection, schema set-up and transactions.
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class DatabaseManager:
             logger.info("Closed %s", self.db_path)
 
     def initialise_schema(self) -> list[str]:
-        """Run the .sql files in schema_dir in name order."""
+        # Run the .sql files in schema_dir in name order.
         sql_files = sorted(self.schema_dir.glob("*.sql"))
         if not sql_files:
             raise DatabaseError(f"No .sql schema files found in {self.schema_dir}")

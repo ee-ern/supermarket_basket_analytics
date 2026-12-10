@@ -1,4 +1,4 @@
-"""Dashboard tests using Streamlit's AppTest."""
+# Dashboard tests using Streamlit's AppTest.
 
 from pathlib import Path
 
@@ -33,7 +33,7 @@ def app_config_for_editor(tmp_path, config_data, write_config, sample_csv_path):
 
 @pytest.fixture
 def dashboard(tmp_path: Path, config_data: dict, write_config, sample_csv_path, monkeypatch):
-    """The dashboard running on the sample CSV, with every output in tmp_path."""
+    # The dashboard running on the sample CSV, with every output in tmp_path.
     config = make_config(tmp_path, config_data, write_config, sample_csv_path)
     monkeypatch.setenv("BASKET_CONFIG", str(config.config_path))
     st.cache_resource.clear()
@@ -104,7 +104,7 @@ def test_delete_button_needs_confirmation(dashboard) -> None:
 
 
 def test_basket_editor_saves_quantity_and_removal(app_config_for_editor) -> None:
-    """The editor's save logic, called directly with an edited table."""
+    # The editor's save logic, called directly with an edited table.
     import pandas as pd
 
     from src.app import BasketApp

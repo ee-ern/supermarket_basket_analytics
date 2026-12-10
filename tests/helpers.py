@@ -1,4 +1,4 @@
-"""Test helpers. Column names and date format come from config.yaml."""
+# Test helpers. Column names and date format come from config.yaml.
 
 from __future__ import annotations
 
@@ -11,6 +11,6 @@ REQUIRED = CONFIG.required_columns          # the CSV headers, in member, date, 
 
 
 def make_cleaner(duplicate_policy: str | None = None) -> DataCleaner:
-    """A DataCleaner using the project config, optionally with another policy."""
+    # A DataCleaner using the project config, optionally with another policy.
     return DataCleaner(CONFIG.date_format, duplicate_policy or CONFIG.duplicate_policy,
                        COLUMNS)

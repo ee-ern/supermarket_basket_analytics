@@ -1,4 +1,4 @@
-"""Tests for BasketRepository, using the hand-checked sample CSV."""
+# Tests for BasketRepository, using the hand-checked sample CSV.
 
 from pathlib import Path
 

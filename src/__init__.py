@@ -1,3 +1,3 @@
-"""Supermarket basket analytics system."""
+# Supermarket basket analytics system.
 
 __version__ = "1.0.0"

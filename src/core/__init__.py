@@ -1,4 +1,4 @@
-"""Shared foundations used by every other package."""
+# Shared foundations used by every other package.
 
 from src.core.activity_logger import ActivityLogger
 from src.core.config_manager import ConfigManager

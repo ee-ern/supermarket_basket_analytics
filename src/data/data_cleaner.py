@@ -1,4 +1,4 @@
-"""Clean and standardise raw basket data, recording what each step changed."""
+# Clean and standardise raw basket data, recording what each step changed.
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ _POSITIVE_INTEGER = re.compile(r"\d+")
 
 @dataclass
 class CleaningReport:
-    """Row counts from each cleaning step."""
+    # Row counts from each cleaning step.
 
     duplicate_policy: str
     raw_rows: int = 0
@@ -49,7 +49,7 @@ class CleaningReport:
     name_mapping: dict[str, str] = field(default_factory=dict)
 
     def summary_rows(self) -> list[tuple[str, str]]:
-        """(step, value) rows for the dashboard and Excel."""
+        # (step, value) rows for the dashboard and Excel.
         def date_text(value: pd.Timestamp | None) -> str:
             return value.strftime("%d-%m-%Y") if value is not None else "n/a"
 
@@ -71,7 +71,7 @@ class CleaningReport:
         ]
 
     def name_mapping_frame(self) -> pd.DataFrame:
-        """Original -> cleaned item names."""
+        # Original -> cleaned item names.
         return (pd.DataFrame(sorted(self.name_mapping.items()),
                              columns=["original_name", "cleaned_name"]))
 
@@ -83,11 +83,11 @@ class CleaningResult:
 
 
 class DataCleaner:
-    """Cleans raw basket rows and adds a basket id."""
+    # Cleans raw basket rows and adds a basket id.
 
     def __init__(self, date_format: str, duplicate_policy: str,
                  columns: dict[str, str]) -> None:
-        """columns: CSV header for member, date and item (from config.yaml)."""
+        # columns: CSV header for member, date and item (from config.yaml).
         if duplicate_policy not in DUPLICATE_POLICIES:
             raise DataValidationError(
                 f"Unknown duplicate policy '{duplicate_policy}'. "
@@ -106,7 +106,7 @@ class DataCleaner:
 
     @staticmethod
     def standardise_item_name(name: str) -> str:
-        """'  Whole   Milk ' -> 'whole milk'."""
+        # '  Whole   Milk ' -> 'whole milk'.
         return _WHITESPACE.sub(" ", str(name)).strip().lower()
 
     @staticmethod
@@ -146,7 +146,7 @@ class DataCleaner:
 
     @staticmethod
     def _check_members(df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
-        """Member numbers must be positive whole numbers."""
+        # Member numbers must be positive whole numbers.
         members = df[RAW_MEMBER].astype(str).str.strip()
         valid = members.str.fullmatch(_POSITIVE_INTEGER) & (members.str.lstrip("0") != "")
         report.invalid_members_dropped = int((~valid).sum())
@@ -163,7 +163,7 @@ class DataCleaner:
         return df
 
     def _parse_dates(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
-        """Only the configured format; bad dates are dropped."""
+        # Only the configured format; bad dates are dropped.
         df["purchase_date"] = pd.to_datetime(df[RAW_DATE].str.strip(),
                                              format=self.date_format, errors="coerce")
         bad = df["purchase_date"].isna()
@@ -176,7 +176,7 @@ class DataCleaner:
 
     @staticmethod
     def _add_basket_ids(df: pd.DataFrame) -> pd.DataFrame:
-        """One basket = one member on one date."""
+        # One basket = one member on one date.
         df["basket_id"] = (df["member_number"].astype(str) + "_"
                            + df["purchase_date"].dt.strftime("%Y-%m-%d"))
         return (df.sort_values(["purchase_date", "member_number", "item"])
