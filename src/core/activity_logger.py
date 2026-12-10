@@ -59,11 +59,9 @@ class ActivityLogger:
 
     @staticmethod
     def get_logger(component: str) -> logging.Logger:
-        """Logger for one class, so each log line shows where it came from."""
         return logging.getLogger(f"{ActivityLogger.LOGGER_NAME}.{component}")
 
     def log_action(self, action: str, **details: Any) -> None:
-        """Record a user action, e.g. log_action('search_member', member=1808)."""
         detail_text = ", ".join(f"{key}={value!r}" for key, value in details.items())
         self.logger.info("ACTION %s%s", action, f" | {detail_text}" if detail_text else "")
 
@@ -77,7 +75,6 @@ class ActivityLogger:
         self.logger.error(message, exc_info=exc_info)
 
     def close(self) -> None:
-        """Flush and release the log file (useful in tests)."""
         for handler in list(self.logger.handlers):
             handler.close()
             self.logger.removeHandler(handler)

@@ -56,7 +56,6 @@ class ConfigManager:
         return data
 
     def _validate(self) -> None:
-        """Run every check; the first problem found stops start-up with a clear message."""
         self._check_sections()
         self._check_choices()
         self._check_whole_numbers()
@@ -109,7 +108,7 @@ class ConfigManager:
         return path if path.is_absolute() else self.project_root / path
 
     def ensure_output_dirs(self) -> None:
-        """Create output folders (and the log/database parents) if missing."""
+        """Create output folders if missing."""
         for key in ("charts_dir", "exports_dir"):
             self.path(key).mkdir(parents=True, exist_ok=True)
         for key in ("log_file", "database", "processed_data"):

@@ -1,4 +1,3 @@
-# Settings for the web dashboard (streamlit run src/ui/dashboard.py).
 
 [theme]
 base = "light"
@@ -10,10 +9,10 @@ font = "sans serif"
 baseRadius = "medium"
 
 [server]
-showEmailPrompt = false               # don't stop on first run to ask for an email address
+showEmailPrompt = false               # skip the first-run email prompt
 
 [client]
-toolbarMode = "minimal"               # hide developer/deploy buttons: this runs locally
+toolbarMode = "minimal"               # hide the deploy button
 
 [browser]
 gatherUsageStats = false              # do not send usage statistics

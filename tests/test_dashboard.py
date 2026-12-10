@@ -1,4 +1,4 @@
-"""Tests for the Streamlit dashboard, run headlessly with streamlit's AppTest."""
+"""Dashboard tests using Streamlit's AppTest."""
 
 from pathlib import Path
 
@@ -17,8 +17,7 @@ PAGES = ["Overview", "Filter & analyse", "Search records (SQL)", "Manage baskets
 
 
 def make_config(tmp_path: Path, config_data: dict, write_config, sample_csv_path) -> ConfigManager:
-    # Absolute paths: the dashboard builds its own ConfigManager from the file,
-    # so relative paths would point at the real project folder.
+    # absolute paths, otherwise they point at the real project folder
     paths = config_data["paths"]
     for key, value in paths.items():
         paths[key] = str(tmp_path / value)

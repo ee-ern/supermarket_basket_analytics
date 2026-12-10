@@ -15,7 +15,6 @@ PROJECT_ROOT = DASHBOARD_PATH.parents[2]
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the dashboard with Streamlit; extra arguments are passed on to it."""
     extra = sys.argv[1:] if argv is None else argv
     command = [sys.executable, "-m", "streamlit", "run", str(DASHBOARD_PATH), *extra]
     try:

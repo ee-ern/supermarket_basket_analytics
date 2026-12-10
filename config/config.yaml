@@ -1,5 +1,4 @@
-# Supermarket Basket Data Management and AI-Ready Analytics System Configuration
-# All paths are relative to the project root.
+# Paths are relative to the project root.
 
 paths:
   raw_data: "data/raw/Supermarket_dataset_PAI.csv"
@@ -11,8 +10,7 @@ paths:
   log_file: "outputs/logs/activity.log"
 
 dataset:
-  # Which CSV header holds each field. To load a file with different headers,
-  # change the names on the right; the rest of the system uses the left side.
+  # CSV header for each field
   columns:
     member: "Member_number"
     date: "Date"
@@ -20,12 +18,8 @@ dataset:
 
 cleaning:
   date_format: "%d-%m-%Y"
-  # Repeated member-date-item rows may be duplicate entries OR genuine
-  # multiple purchases. The data cannot tell these apart, so the default keeps
-  # the information by collapsing them into one row with a quantity count.
-  #   aggregate_quantity -> one row per member-date-item, plus a quantity column
-  #   drop               -> keep the first occurrence only
-  #   keep               -> leave the repeated rows untouched
+  # repeated member-date-item rows could be real repeat buys, so count them as quantity
+  # options: aggregate_quantity, drop (keep first), keep
   duplicate_policy: "aggregate_quantity"
 
 analytics:

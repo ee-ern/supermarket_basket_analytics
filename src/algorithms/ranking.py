@@ -1,8 +1,4 @@
-"""Ranking strategies for recommendations.
-
-Each subclass of RankingStrategy scores an association its own way, so the graph
-can rank by lift, confidence or count without knowing which one it was given.
-"""
+"""Ways to rank recommendations: by lift, confidence or count."""
 
 from __future__ import annotations
 
@@ -16,21 +12,20 @@ if TYPE_CHECKING:
 
 
 class RankingStrategy(ABC):
-    """A rule for scoring an X -> Y association; higher scores rank first."""
+    """Base class. Higher score ranks first."""
 
     name: str = ""
     description: str = ""
 
     @abstractmethod
-    def score(self, association: Association) -> float:
-        """Return this rule's score for the association."""
+    def score(self, association: Association) -> float: ...
 
     @abstractmethod
     def explain(self, association: Association) -> str:
-        """One plain-English sentence describing the association under this rule."""
+        """Short sentence for the dashboard."""
 
     def sort_key(self, association: Association) -> tuple[float, int, tuple[int, ...]]:
-        """Score first; ties broken by baskets together, then alphabetically (A before Z)."""
+        """Score, then baskets together, then A-Z."""
         return (self.score(association), association.together,
                 alphabetical_first(f"{association.item}|{association.other}"))
 
@@ -83,12 +78,12 @@ RANKINGS: dict[str, RankingStrategy] = {
 
 
 def alphabetical_first(text: str) -> tuple[int, ...]:
-    """Key that makes heapq.nlargest put 'apple' before 'banana' when scores tie."""
+    """So nlargest puts 'apple' before 'banana' on ties."""
     return tuple(-ord(ch) for ch in text)
 
 
 def get_ranking(ranking: str | RankingStrategy) -> RankingStrategy:
-    """Accept a strategy object or its name ('lift', 'confidence', 'count')."""
+    """Strategy object or its name."""
     if isinstance(ranking, RankingStrategy):
         return ranking
     try:

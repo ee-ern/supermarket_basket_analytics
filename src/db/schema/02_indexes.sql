@@ -1,13 +1,9 @@
--- 02_indexes.sql
--- Extra indexes for the searches the app runs most.
--- (Primary keys and UNIQUE constraints already create their own indexes:
---  baskets(member_id, purchase_date) covers "search by member",
---  basket_items(basket_id, item_id) covers "items in a basket".)
+-- Extra indexes. Search by member and items-in-basket already use the PK/UNIQUE indexes.
 
--- Search by date or date range, monthly trends.
+-- date searches and monthly trends
 CREATE INDEX IF NOT EXISTS idx_baskets_purchase_date
     ON baskets (purchase_date);
 
--- "Which baskets contain item X?" (item search, co-occurrence, top items).
+-- baskets containing an item
 CREATE INDEX IF NOT EXISTS idx_basket_items_item_id
     ON basket_items (item_id);

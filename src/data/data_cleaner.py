@@ -49,7 +49,7 @@ class CleaningReport:
     name_mapping: dict[str, str] = field(default_factory=dict)
 
     def summary_rows(self) -> list[tuple[str, str]]:
-        """(step, value) pairs, used for the printed report, the UI and Excel export."""
+        """(step, value) rows for the dashboard and Excel."""
         def date_text(value: pd.Timestamp | None) -> str:
             return value.strftime("%d-%m-%Y") if value is not None else "n/a"
 
@@ -83,18 +83,11 @@ class CleaningResult:
 
 
 class DataCleaner:
-    """Cleans raw basket rows.
-
-    Drops blank rows, invalid member numbers and impossible dates, standardises item
-    names, handles repeated rows, then adds a basket id. Names are standardised first
-    so that "Whole Milk" and "whole milk" count as the same item.
-    """
+    """Cleans raw basket rows and adds a basket id."""
 
     def __init__(self, date_format: str, duplicate_policy: str,
                  columns: dict[str, str]) -> None:
-        """columns maps each field to its CSV header, e.g. {'member': 'Member_number',
-        'date': 'Date', 'item': 'itemDescription'} (from config.yaml).
-        """
+        """columns: CSV header for member, date and item (from config.yaml)."""
         if duplicate_policy not in DUPLICATE_POLICIES:
             raise DataValidationError(
                 f"Unknown duplicate policy '{duplicate_policy}'. "
@@ -121,7 +114,6 @@ class DataCleaner:
         return series.isna() | (series.astype(str).str.strip() == "")
 
     def clean(self, raw: pd.DataFrame) -> CleaningResult:
-        """Run the cleaning steps in order; each step records what it changed."""
         df, report = self._prepare(raw)
         for step in (self._drop_missing, self._check_members, self._standardise_items,
                      self._parse_dates):
@@ -136,7 +128,6 @@ class DataCleaner:
         return CleaningResult(data=df, report=report)
 
     def _prepare(self, raw: pd.DataFrame) -> tuple[pd.DataFrame, CleaningReport]:
-        """Check the columns, copy them (never modify the caller's data), rename."""
         headers = [self.columns[role] for role in ROLE_TO_RAW]
         missing = [column for column in headers if column not in raw.columns]
         if missing:
@@ -148,7 +139,6 @@ class DataCleaner:
         return df, report
 
     def _drop_missing(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
-        """Step 1: drop rows with a blank member, date or item."""
         blank = (self._is_blank(df[RAW_MEMBER]) | self._is_blank(df[RAW_DATE])
                  | self._is_blank(df[RAW_ITEM]))
         report.missing_values_dropped = int(blank.sum())
@@ -156,7 +146,7 @@ class DataCleaner:
 
     @staticmethod
     def _check_members(df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
-        """Step 2: member numbers must be digits only and greater than zero."""
+        """Member numbers must be positive whole numbers."""
         members = df[RAW_MEMBER].astype(str).str.strip()
         valid = members.str.fullmatch(_POSITIVE_INTEGER) & (members.str.lstrip("0") != "")
         report.invalid_members_dropped = int((~valid).sum())
@@ -165,7 +155,6 @@ class DataCleaner:
         return df
 
     def _standardise_items(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
-        """Step 3: one spelling per item; remember which names changed."""
         df["item"] = df[RAW_ITEM].map(self.standardise_item_name)
         changed = df[RAW_ITEM] != df["item"]
         report.item_names_standardised = int(changed.sum())
@@ -174,7 +163,7 @@ class DataCleaner:
         return df
 
     def _parse_dates(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
-        """Step 4: the configured format only, so '2015-01-01' or '31-02-2015' fail."""
+        """Only the configured format; bad dates are dropped."""
         df["purchase_date"] = pd.to_datetime(df[RAW_DATE].str.strip(),
                                              format=self.date_format, errors="coerce")
         bad = df["purchase_date"].isna()
@@ -182,13 +171,12 @@ class DataCleaner:
         return df[~bad]
 
     def _handle_duplicates(self, df: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
-        """Step 5: count repeated member-date-item rows, then apply the policy."""
         report.duplicate_rows = int(df.duplicated(KEY_COLUMNS).sum())
         return self._apply_duplicate_policy(df[KEY_COLUMNS])
 
     @staticmethod
     def _add_basket_ids(df: pd.DataFrame) -> pd.DataFrame:
-        """Step 6: basket id = member + ISO date; final column order and sort."""
+        """One basket = one member on one date."""
         df["basket_id"] = (df["member_number"].astype(str) + "_"
                            + df["purchase_date"].dt.strftime("%Y-%m-%d"))
         return (df.sort_values(["purchase_date", "member_number", "item"])

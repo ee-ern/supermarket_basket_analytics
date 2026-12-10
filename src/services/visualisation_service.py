@@ -1,4 +1,4 @@
-"""Charts: every figure is drawn from whatever data is passed in, saved as PNG."""
+"""PNG charts for the report."""
 
 from __future__ import annotations
 
@@ -37,8 +37,6 @@ plt.rcParams.update({
 
 
 class VisualisationService:
-    """Saves PNG charts of the analysis to charts_dir."""
-
     def __init__(self, charts_dir: str | Path) -> None:
         self.charts_dir = Path(charts_dir)
         self.charts_dir.mkdir(parents=True, exist_ok=True)
@@ -65,7 +63,6 @@ class VisualisationService:
 
     @staticmethod
     def _label_bars(ax: plt.Axes, bars, horizontal: bool) -> None:
-        """Value at the end of each bar (selective direct labels)."""
         for bar in bars:
             value = bar.get_width() if horizontal else bar.get_height()
             if horizontal:
@@ -78,7 +75,6 @@ class VisualisationService:
                             fontsize=8, color=MUTED)
 
     def top_items_chart(self, top_items: pd.DataFrame, total_baskets: int) -> Path:
-        """Horizontal bars: items in the most baskets (biggest at the top)."""
         self._require(top_items, ["item_name", "baskets"], "top items")
         data = top_items.iloc[::-1]
         fig, ax = plt.subplots(figsize=(8, max(3.0, 0.38 * len(data) + 1)))
@@ -92,7 +88,6 @@ class VisualisationService:
                           f"Out of {total_baskets:,} baskets. Ranked by baskets, not units.")
 
     def monthly_trend_chart(self, monthly: pd.DataFrame) -> Path:
-        """Line: baskets per month, with the monthly average for reference."""
         self._require(monthly, ["month", "baskets"], "monthly trend")
         months = pd.Series(pd.PeriodIndex(monthly["month"], freq="M").to_timestamp())
         fig, ax = plt.subplots(figsize=(9, 4))
@@ -115,7 +110,6 @@ class VisualisationService:
                           f"{monthly['baskets'].sum():,} baskets in total.")
 
     def basket_size_chart(self, distribution: pd.DataFrame) -> Path:
-        """Bars: how many baskets have 1, 2, 3 ... distinct items."""
         self._require(distribution, ["basket_size", "baskets"], "basket size")
         fig, ax = plt.subplots(figsize=(8, 4))
         bars = ax.bar(distribution["basket_size"].astype(str), distribution["baskets"],
@@ -132,7 +126,6 @@ class VisualisationService:
                           f"{total:,} baskets; average {mean:.2f} distinct items per basket.")
 
     def active_members_chart(self, members: pd.DataFrame) -> Path:
-        """Horizontal bars: members with the most baskets."""
         self._require(members, ["member_id", "baskets"], "active members")
         data = members.iloc[::-1]
         fig, ax = plt.subplots(figsize=(8, max(3.0, 0.38 * len(data) + 1)))
@@ -147,7 +140,6 @@ class VisualisationService:
         return self._save(fig, "active_members")
 
     def weekday_chart(self, weekdays: pd.DataFrame) -> Path:
-        """Bars: baskets per day of the week."""
         self._require(weekdays, ["weekday", "baskets"], "weekday")
         fig, ax = plt.subplots(figsize=(8, 4))
         bars = ax.bar([day[:3] for day in weekdays["weekday"]], weekdays["baskets"],
@@ -163,7 +155,7 @@ class VisualisationService:
 
     def network_chart(self, graph: ItemCooccurrenceGraph, top_items: int = 20,
                       max_edges: int = 40) -> Path:
-        """Network of the most bought items; line width shows how often two are bought together."""
+        """Top items as a network; thicker line = bought together more."""
         import networkx as nx
 
         if graph.node_count == 0:
@@ -199,7 +191,6 @@ class VisualisationService:
 
     def create_all(self, analytics, graph: ItemCooccurrenceGraph,
                    n: int = 10) -> list[Path]:
-        """Draw every chart from the current database; return the file paths."""
         overview = analytics.overview()
         if overview["baskets"] == 0:
             raise DataValidationError("The database is empty: load data first.")

@@ -1,4 +1,4 @@
-"""Tests for VisualisationService and ReportExporter (files are written to tmp_path)."""
+"""Tests for charts and Excel export."""
 
 from pathlib import Path
 

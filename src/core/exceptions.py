@@ -1,8 +1,8 @@
-"""Exceptions used across the app. Catching BasketAppError catches all of them."""
+"""App exceptions. All inherit from BasketAppError."""
 
 
 class BasketAppError(Exception):
-    """Base class for all expected application errors."""
+    pass
 
 
 class ConfigError(BasketAppError):

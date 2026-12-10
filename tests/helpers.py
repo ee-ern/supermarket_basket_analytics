@@ -1,9 +1,4 @@
-"""Shared helpers for tests: build objects from config.yaml, not from copied values.
-
-The sample CSV (tests/fixtures/sample_baskets.csv) uses the same headers as
-the real dataset, so tests read the column names and date format from the
-project config. If config.yaml changes, the tests follow it automatically.
-"""
+"""Test helpers. Column names and date format come from config.yaml."""
 
 from __future__ import annotations
 

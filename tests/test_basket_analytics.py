@@ -1,6 +1,4 @@
-"""Tests for BasketAnalytics, checked against hand-worked values for the sample.
-
-The 6 cleaned sample baskets (13 lines, total quantity 15):
+"""Tests for BasketAnalytics. The 6 cleaned sample baskets:
   B1 1001 2015-01-01 Thu  whole milk x2, rolls/buns
   B2 1001 2015-02-15 Sun  whole milk, yogurt
   B3 1002 2015-01-01 Thu  whole milk, cream cheese, rolls/buns

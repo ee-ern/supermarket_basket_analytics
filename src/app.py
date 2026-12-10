@@ -12,7 +12,7 @@ from src.services import BasketAnalytics, ReportExporter, VisualisationService
 
 
 class BasketApp:
-    """Holds the configured components and runs the load -> clean -> store pipeline."""
+    """Wires everything together and loads the dataset."""
 
     def __init__(self, config: ConfigManager | None = None, db_path: str | Path | None = None):
         self.config = config or ConfigManager()
@@ -30,7 +30,7 @@ class BasketApp:
         self._graph_at_change: int | None = None
 
     def load_dataset(self, csv_path: str | Path | None = None) -> CleaningResult:
-        """Load a CSV (default from config), clean it and replace the database contents."""
+        """Load, clean and store a CSV (default from config)."""
         path = Path(csv_path) if csv_path else self.config.path("raw_data")
         raw = DataLoader(path, self.config.required_columns).load()
         result = DataCleaner.from_config(self.config).clean(raw)
@@ -46,7 +46,7 @@ class BasketApp:
 
     @property
     def graph(self) -> ItemCooccurrenceGraph:
-        """Co-occurrence graph of the current data, rebuilt only when the data changed."""
+        """Rebuilt only when the database has changed."""
         changes = self.db.connection.total_changes
         if self._graph is None or self._graph_at_change != changes:
             self._graph = ItemCooccurrenceGraph.from_lines(self.analytics.lines)

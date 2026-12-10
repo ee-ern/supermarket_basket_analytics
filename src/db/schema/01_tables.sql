@@ -1,10 +1,4 @@
--- 01_tables.sql
--- Core tables for the supermarket basket database.
--- Design: third normal form (3NF). Each fact is stored once:
---   members      one row per customer
---   items        one row per distinct product name
---   baskets      one row per shopping trip (member + date)
---   basket_items one row per product in a basket, with its quantity
+-- Tables (3NF): members, items, baskets (member + date), basket_items (item + quantity)
 
 CREATE TABLE IF NOT EXISTS members (
     member_id     INTEGER PRIMARY KEY CHECK (member_id > 0)

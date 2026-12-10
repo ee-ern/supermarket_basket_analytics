@@ -1,4 +1,4 @@
-"""All SQL that reads or changes basket data: loading, CRUD, search, summaries."""
+"""All SQL for basket data."""
 
 from __future__ import annotations
 
@@ -62,14 +62,13 @@ EXAMPLE_QUERIES: dict[str, str] = {
 
 
 class BasketRepository:
-    """All SQL for reading and changing basket data. Values are always passed as ? parameters."""
+    """CRUD, search and summary queries. Values always go in as ? parameters."""
 
     def __init__(self, db: DatabaseManager) -> None:
         self.db = db
 
     @staticmethod
     def _iso_date(value: str | date | datetime) -> str:
-        """Accept a date, datetime or 'YYYY-MM-DD' text; return 'YYYY-MM-DD'."""
         if isinstance(value, datetime):
             return value.date().isoformat()
         if isinstance(value, date):
@@ -81,7 +80,6 @@ class BasketRepository:
 
     @staticmethod
     def _positive_int(value: Any, label: str) -> int:
-        """Accept 5 or '5' (e.g. typed in the menu); reject 0, -1, 2.5, 'abc', True."""
         if isinstance(value, numbers.Integral) and not isinstance(value, bool):
             number = int(value)          # also accepts numpy integers from pandas
         elif isinstance(value, str) and value.strip().isdigit():
@@ -100,7 +98,6 @@ class BasketRepository:
         return name
 
     def _item_id(self, con: sqlite3.Connection, item_name: str, create: bool) -> int:
-        """Look up an item's id; optionally create the item if it is new."""
         if create:
             con.execute("INSERT OR IGNORE INTO items (item_name) VALUES (?)", (item_name,))
         row = con.execute("SELECT item_id FROM items WHERE item_name = ?", (item_name,)).fetchone()
@@ -114,7 +111,7 @@ class BasketRepository:
             raise DatabaseError(f"Basket {basket_id} does not exist.")
 
     def load_cleaned_data(self, cleaned: pd.DataFrame) -> dict[str, int]:
-        """Replace everything in the database with the cleaned data, in one transaction."""
+        """Replace the database contents with the cleaned data."""
         missing = set(CLEAN_COLUMNS) - set(cleaned.columns)
         if missing:
             raise DataValidationError(f"Cleaned data is missing columns: {sorted(missing)}")
@@ -151,7 +148,7 @@ class BasketRepository:
         return counts
 
     def add_basket(self, member_id: int, purchase_date: str | date) -> int:
-        """Create an empty basket (and the member if new); return its basket_id."""
+        """Create an empty basket and return its id."""
         member = self._positive_int(member_id, "Member number")
         day = self._iso_date(purchase_date)
         with self.db.transaction() as con:
@@ -167,7 +164,7 @@ class BasketRepository:
         return int(basket_id)
 
     def add_item(self, basket_id: int, item_name: str, quantity: int = 1) -> int:
-        """Add an item to a basket; if it is already there, add to its quantity."""
+        """Adds to the quantity if the item is already there."""
         qty = self._positive_int(quantity, "Quantity")
         name = self._clean_name(item_name)
         with self.db.transaction() as con:
@@ -184,7 +181,6 @@ class BasketRepository:
         return int(new_qty)
 
     def get_basket(self, basket_id: int) -> dict[str, Any] | None:
-        """One basket with its items, or None if it does not exist."""
         header = self.db.query("SELECT basket_id, member_id, purchase_date FROM baskets "
                                "WHERE basket_id = ?", (basket_id,))
         if not header:
@@ -195,7 +191,6 @@ class BasketRepository:
         return {**dict(header[0]), "items": [dict(row) for row in items]}
 
     def get_member_baskets(self, member_id: int) -> list[sqlite3.Row]:
-        """A member's baskets, newest first, with item and quantity totals."""
         return self.db.query(
             "SELECT b.basket_id, b.purchase_date, COUNT(bi.item_id) AS distinct_items, "
             "       COALESCE(SUM(bi.quantity), 0) AS total_quantity "
@@ -206,7 +201,6 @@ class BasketRepository:
     def search(self, member_id: int | None = None, item: str | None = None,
                date_from: str | date | None = None, date_to: str | date | None = None,
                limit: int | None = None) -> list[sqlite3.Row]:
-        """Basket lines matching the given filters. `item` matches part of a name."""
         conditions: list[str] = []
         params: list[Any] = []
         if member_id is not None:
@@ -234,12 +228,10 @@ class BasketRepository:
         return self.db.query(sql, tuple(params))
 
     def lines_frame(self) -> pd.DataFrame:
-        """Every basket line as a DataFrame (input for analytics and the graph)."""
         return pd.read_sql_query(_LINES_SELECT + " ORDER BY b.basket_id, i.item_name",
                                  self.db.connection, parse_dates=["purchase_date"])
 
     def update_quantity(self, basket_id: int, item_name: str, quantity: int) -> None:
-        """Set the quantity of an item already in a basket."""
         qty = self._positive_int(quantity, "Quantity")
         name = self._clean_name(item_name)
         with self.db.transaction() as con:
@@ -251,7 +243,6 @@ class BasketRepository:
         logger.info("Basket %s: %s quantity set to %s", basket_id, name, qty)
 
     def remove_item(self, basket_id: int, item_name: str) -> None:
-        """Remove one item from a basket."""
         name = self._clean_name(item_name)
         with self.db.transaction() as con:
             item_id = self._item_id(con, name, create=False)
@@ -262,7 +253,7 @@ class BasketRepository:
         logger.info("Basket %s: removed %s", basket_id, name)
 
     def delete_basket(self, basket_id: int) -> None:
-        """Delete a basket; its lines are removed by ON DELETE CASCADE."""
+        """Its lines go too (ON DELETE CASCADE)."""
         with self.db.transaction() as con:
             changed = con.execute("DELETE FROM baskets WHERE basket_id = ?",
                                   (basket_id,)).rowcount
@@ -271,7 +262,6 @@ class BasketRepository:
         logger.info("Deleted basket %s", basket_id)
 
     def summary_counts(self) -> dict[str, int]:
-        """Headline numbers for the dataset as stored."""
         row = self.db.query(
             "SELECT (SELECT COUNT(*) FROM members)             AS members, "
             "       (SELECT COUNT(*) FROM items)               AS items, "
@@ -281,14 +271,13 @@ class BasketRepository:
         return dict(row)
 
     def _limit_clause(self, limit: int | None) -> tuple[str, tuple[int, ...]]:
-        """' LIMIT ?' and its parameter, or nothing when limit is None (all rows)."""
         if limit is None:
             return "", ()
         return " LIMIT ?", (self._positive_int(limit, "Limit"),)
 
 
     def item_pairs(self, limit: int | None = None, min_count: int = 1) -> list[sqlite3.Row]:
-        """Pairs of items bought in the same basket, most common first."""
+        """Item pairs in the same basket (self-join), most common first."""
         limit_sql, limit_params = self._limit_clause(limit)
         return self.db.query(
             "SELECT ia.item_name AS item_a, ib.item_name AS item_b, COUNT(*) AS baskets "
@@ -301,7 +290,7 @@ class BasketRepository:
             (self._positive_int(min_count, "Minimum count"), *limit_params))
 
     def run_read_only_query(self, sql: str) -> list[sqlite3.Row]:
-        """Run SQL typed by the user, with writes blocked by PRAGMA query_only."""
+        """User SQL, read-only."""
         if not sql or not sql.strip():
             raise DataValidationError("Query is empty.")
         con = self.db.connection

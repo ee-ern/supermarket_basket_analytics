@@ -1,4 +1,4 @@
-"""Web dashboard. dashboard.py has the pages, web_components.py the charts and tables."""
+"""Streamlit dashboard."""
 
 from pathlib import Path
 

@@ -27,14 +27,12 @@ class DataLoader:
         return cls(config.path("raw_data"), config.required_columns)
 
     def load(self) -> pd.DataFrame:
-        """Return the required columns, or raise DataValidationError."""
         df = self._read_csv()
         self._check_columns(df)
         self._log.info("Loaded %d rows from %s", len(df), self.path)
         return df[self.required_columns].copy()
 
     def _read_csv(self) -> pd.DataFrame:
-        """Read the file with every value kept exactly as written."""
         if not self.path.is_file():
             raise DataValidationError(f"Dataset not found: {self.path}")
         try:
@@ -48,7 +46,6 @@ class DataLoader:
         return df
 
     def _check_columns(self, df: pd.DataFrame) -> None:
-        """Required columns present and at least one data row; warn about extras."""
         missing = [column for column in self.required_columns if column not in df.columns]
         if missing:
             raise DataValidationError(f"Dataset is missing required column(s): {missing}. "

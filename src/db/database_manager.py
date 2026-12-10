@@ -19,8 +19,6 @@ logger = ActivityLogger.get_logger("DatabaseManager")
 
 
 class DatabaseManager:
-    """Manages the SQLite connection, the schema and transactions."""
-
     def __init__(self, db_path: str | Path, schema_dir: str | Path = DEFAULT_SCHEMA_DIR) -> None:
         self.db_path = str(db_path)
         self.schema_dir = Path(schema_dir)
@@ -32,7 +30,6 @@ class DatabaseManager:
 
     @property
     def connection(self) -> sqlite3.Connection:
-        """The open connection; connects on first use."""
         if self._connection is None:
             self.connect()
         assert self._connection is not None
@@ -77,7 +74,6 @@ class DatabaseManager:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Commit if every statement succeeds, otherwise roll back."""
         con = self.connection
         try:
             with con:              # commits on success, rolls back on any exception
@@ -87,14 +83,12 @@ class DatabaseManager:
             raise DatabaseError(f"Database operation failed: {exc}") from exc
 
     def query(self, sql: str, params: tuple[Any, ...] | dict[str, Any] = ()) -> list[sqlite3.Row]:
-        """Run a read-only query and return all rows."""
         try:
             return self.connection.execute(sql, params).fetchall()
         except sqlite3.Error as exc:
             raise DatabaseError(f"Query failed: {exc}") from exc
 
     def table_counts(self) -> dict[str, int]:
-        """Row count for every table, e.g. {'members': 3898, ...}."""
         tables = [row["name"] for row in self.query(
             "SELECT name FROM sqlite_master WHERE type = 'table' "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name")]

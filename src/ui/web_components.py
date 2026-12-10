@@ -21,7 +21,6 @@ def _tooltip(table: pd.DataFrame) -> list[alt.Tooltip]:
 
 def bar_chart(table: pd.DataFrame, category: str, value: str, title: str,
               horizontal: bool = True, order: str | None = "descending") -> None:
-    """Bar chart with tooltips. order: "descending", "ascending" or None (keep table order)."""
     if table.empty:
         st.info("No data to chart.")
         return
@@ -44,7 +43,6 @@ def bar_chart(table: pd.DataFrame, category: str, value: str, title: str,
 
 
 def line_chart(table: pd.DataFrame, x: str, y: str, title: str) -> None:
-    """Line over time with a dashed average line and hover points."""
     if table.empty:
         st.info("No data to chart.")
         return
@@ -59,7 +57,6 @@ def line_chart(table: pd.DataFrame, x: str, y: str, title: str) -> None:
 
 
 def table(data: pd.DataFrame | list[dict[str, Any]], height: int | None = None) -> None:
-    """Sortable table; identifier columns are shown without thousands separators."""
     frame = data if isinstance(data, pd.DataFrame) else pd.DataFrame(data)
     if frame.empty:
         st.info("No rows.")
@@ -76,7 +73,6 @@ def table(data: pd.DataFrame | list[dict[str, Any]], height: int | None = None) 
 
 def metrics(values: dict[str, Any], columns: int = 4,
             help_text: dict[str, str] | None = None) -> None:
-    """Headline numbers as bordered cards, `columns` per row."""
     items = list(values.items())
     for start in range(0, len(items), columns):
         cells = st.columns(columns)
@@ -87,13 +83,11 @@ def metrics(values: dict[str, Any], columns: int = 4,
 
 
 def page_header(title: str, description: str) -> None:
-    """Page title with a one-line explanation of what the page is for."""
     st.title(title)
     st.caption(description)
 
 
 def insights(lines: list[str]) -> None:
-    """Short, plain-language findings in a highlighted box."""
     if lines:
         st.info("\n".join(f"- {line}" for line in lines), icon=":material/lightbulb:")
 
@@ -124,14 +118,12 @@ def apply_style() -> None:
 
 
 def highlight_nav(key: str) -> None:
-    """Mark the current page's sidebar link."""
     st.markdown(f"<style>.st-key-{key} button {{background: #e8f1fc; font-weight: 600;}}"
                 f".st-key-{key} button p {{font-weight: 600;}}</style>", unsafe_allow_html=True)
 
 
 def csv_download(frame: pd.DataFrame, file_name: str, label: str = "Download CSV",
                  on_click: Callable[[], None] | None = None) -> None:
-    """Download button for a table as CSV; on_click runs when it is pressed (e.g. logging)."""
     st.download_button(label, frame.to_csv(index=False).encode("utf-8"), file_name=file_name,
                        mime="text/csv", disabled=frame.empty, on_click=on_click or "ignore",
                        icon=":material/download:")

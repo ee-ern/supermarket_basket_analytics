@@ -40,7 +40,7 @@ class Page:
 
 @st.cache_resource(on_release=BasketApp.close)
 def get_app(config_path: str) -> BasketApp:
-    """Create the app once; Streamlit reruns this file on every click."""
+    """Created once; Streamlit reruns this file on every click."""
     app = BasketApp(ConfigManager(config_path))
     if not app.has_data():
         app.load_dataset()
@@ -48,13 +48,11 @@ def get_app(config_path: str) -> BasketApp:
 
 
 def nav_key(title: str) -> str:
-    """Widget key for a sidebar link, e.g. 'Filter & analyse' -> 'nav_filter_analyse'."""
+    """'Filter & analyse' -> 'nav_filter_analyse'."""
     return "nav_" + "_".join("".join(c if c.isalnum() else " " for c in title.lower()).split())
 
 
 class Dashboard:
-    """One method per page; the sidebar picks which one runs."""
-
     def __init__(self, app: BasketApp) -> None:
         self.app = app
         pages = [
@@ -120,15 +118,12 @@ class Dashboard:
         return st.session_state["page"]
 
     def _done(self, action: str, message: str, **details: object) -> None:
-        """Confirm and log a change. The message is kept for the next page refresh,
-        so it is still shown after st.rerun() (a 'flash' message).
-        """
+        """Log a change and show the message after the rerun."""
         st.session_state["flash"] = message
         st.toast(message, icon=":material/check_circle:")
         self.app.logger.log_action(action, source="dashboard", **details)
 
     def _logged(self, action: str, **details: object) -> Callable[[], None]:
-        """A callback that records a user action (used by download buttons)."""
         return lambda: self.app.logger.log_action(action, source="dashboard", **details)
 
     @staticmethod
@@ -138,11 +133,9 @@ class Dashboard:
             st.success(message, icon=":material/check_circle:")
 
     def _reliable_min_count(self) -> int:
-        """Smallest number of shared baskets for a pair to be worth showing by default."""
         return max(self.app.min_pair_count, int(self.app.graph.basket_count * RELIABLE_PAIR_SHARE))
 
     def _item_choice(self, label: str, key: str, allow_new: bool = False) -> str | None:
-        """Pick an item from those in the data (optionally type a new one)."""
         items = self.app.graph.items()
         if allow_new:
             return st.selectbox(label, items, index=None, key=key, accept_new_options=True,
@@ -183,7 +176,6 @@ class Dashboard:
             ui.table(report.name_mapping_frame())
 
     def _key_findings(self) -> list[str]:
-        """Plain-language findings, all computed from the current data."""
         a, graph = self.app.analytics, self.app.graph
         monthly = a.monthly_activity()
         busiest = monthly.loc[monthly["baskets"].idxmax()]
@@ -341,7 +333,6 @@ class Dashboard:
 
     def apply_basket_edits(self, basket_id: int, original: pd.DataFrame,
                            edited: pd.DataFrame) -> list[str]:
-        """Save the differences between the original and edited item tables."""
         repo, changes = self.app.repository, []
         for (_, before), (_, after) in zip(original.iterrows(), edited.iterrows(), strict=True):
             item = before["item_name"]

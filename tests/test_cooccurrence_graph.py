@@ -1,6 +1,6 @@
 """Tests for ItemCooccurrenceGraph.
 
-Hand-worked values for the 6 sample baskets (N = 6):
+Worked out by hand for the 6 sample baskets:
   baskets per item: whole milk 5, rolls/buns 2, yogurt 2, the other four 1 each
   edges (weight):   whole milk-rolls/buns 2, and weight 1 for
                     whole milk-yogurt, whole milk-cream cheese, cream cheese-rolls/buns,
@@ -54,7 +54,7 @@ def test_neighbours_and_lookup_cleans_names(graph) -> None:
 
 
 def test_quantity_does_not_inflate_weights(graph) -> None:
-    # Basket B1 holds whole milk x2, but the pair is still counted once for it.
+    # B1 has whole milk x2 but the pair only counts once
     assert graph.weight("whole milk", "rolls/buns") == 2
 
 

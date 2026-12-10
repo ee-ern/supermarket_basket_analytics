@@ -22,8 +22,6 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 class ReportExporter:
-    """Saves Excel reports to exports_dir with a timestamp in the name."""
-
     def __init__(self, exports_dir: str | Path) -> None:
         self.exports_dir = Path(exports_dir)
         self.exports_dir.mkdir(parents=True, exist_ok=True)
@@ -39,7 +37,7 @@ class ReportExporter:
         return path
 
     def export_excel(self, sheets: dict[str, pd.DataFrame], name: str) -> Path:
-        """Save several tables as sheets of one .xlsx file, with readable column widths."""
+        """One sheet per table."""
         sheets = {title: table for title, table in sheets.items() if not table.empty}
         if not sheets:
             raise DataValidationError("Nothing to export: every table is empty.")
@@ -65,7 +63,6 @@ class ReportExporter:
     def full_report_sheets(self, analytics: BasketAnalytics, graph: ItemCooccurrenceGraph,
                            n: int, min_pair_count: int = 1,
                            cleaning: CleaningReport | None = None) -> dict[str, pd.DataFrame]:
-        """Every analysis in the system, one table per sheet, from the current database."""
         sheets: dict[str, pd.DataFrame] = {
             "Overview": self._key_values({**analytics.overview(), **graph.summary()}),
             "Top items": analytics.top_items(n),

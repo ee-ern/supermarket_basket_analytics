@@ -1,4 +1,4 @@
-"""Shared pytest fixtures, available to every test file automatically."""
+"""Shared pytest fixtures."""
 
 from __future__ import annotations
 
@@ -15,25 +15,13 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 @pytest.fixture
 def sample_csv_path() -> Path:
-    """A 16-row CSV that deliberately contains every data problem we handle.
-
-    Row-by-row traps:
-      - 1001 / 01-01-2015 / whole milk appears twice   -> exact duplicate
-      - 1003 / 20-03-2015 / soda appears twice         -> exact duplicate
-      - 'Whole Milk', 'whole   milk', '  yogurt',
-        'cream cheese ' and 'UHT-milk'                 -> name standardisation
-      - 1004 / 31-02-2015                              -> invalid date
-    """
+    """16 rows with 2 duplicates, messy item names and one invalid date (31-02-2015)."""
     return FIXTURES_DIR / "sample_baskets.csv"
 
 
 @pytest.fixture
 def sample_expected() -> dict[str, int]:
-    """Results worked out by hand for sample_baskets.csv.
-
-    Cleaning order: standardise names -> drop invalid dates -> aggregate
-    duplicates into a quantity column (duplicate_policy = aggregate_quantity).
-    """
+    """Worked out by hand for sample_baskets.csv."""
     return {
         "raw_rows": 16,
         "invalid_dates": 1,

@@ -59,7 +59,7 @@ def test_invalid_top_k_raises(config_data, write_config, bad_value) -> None:
 
 
 def test_config_error_is_an_app_error() -> None:
-    # The CLI relies on catching BasketAppError for every expected failure.
+    # the dashboard catches BasketAppError for every expected problem
     assert issubclass(ConfigError, BasketAppError)
 
 
