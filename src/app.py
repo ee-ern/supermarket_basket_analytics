@@ -12,6 +12,8 @@ from src.data import CleaningResult, DataCleaner, DataLoader
 from src.db import BasketRepository, DatabaseManager
 from src.services import BasketAnalytics, BasketFilter, ReportExporter
 
+RELIABLE_PAIR_SHARE = 0.001
+
 
 class BasketApp:
     def __init__(self, config: ConfigManager | None = None, db_path: str | Path | None = None):
@@ -75,7 +77,7 @@ class BasketApp:
         # Excel workbook of every analysis for the current selection
         analytics, graph = self.selection(criteria)
         sheets = self.exporter.full_report_sheets(analytics, graph, self.top_k,
-                                                  self.min_pair_count, self.cleaning_tables())
+                                                  self.reliable_min_count, self.cleaning_tables())
         return self.exporter.to_excel(sheets)
 
     @property
@@ -85,6 +87,11 @@ class BasketApp:
     @property
     def min_pair_count(self) -> int:
         return self.config.min_cooccurrence_count
+
+    @property
+    def reliable_min_count(self) -> int:
+        # pairs in fewer than 0.1% of baskets give unreliable lift
+        return max(self.min_pair_count, int(self.graph.basket_count * RELIABLE_PAIR_SHARE))
 
     def close(self) -> None:
         self.db.close()

@@ -26,7 +26,6 @@ from src.ui import charts  # noqa: E402
 from src.ui import web_components as ui  # noqa: E402
 
 CONFIG_ENV = "BASKET_CONFIG"      # optional: path to another config.yaml (used by tests)
-RELIABLE_PAIR_SHARE = 0.001       # pairs in fewer than 0.1% of baskets give unreliable lift
 BASKET_LIST_LIMIT = 300
 FILTER_KEYS = ["f_dates", "f_year", "f_month", "f_member", "f_item", "f_size"]
 
@@ -121,9 +120,6 @@ class Dashboard:
         message = st.session_state.pop("flash", None)
         if message:
             st.toast(message, icon=":material/check_circle:")
-
-    def _reliable_min_count(self) -> int:
-        return max(self.app.min_pair_count, int(self.app.graph.basket_count * RELIABLE_PAIR_SHARE))
 
     def _item_choice(self, label: str, key: str) -> str:
         items = self.app.graph.items()
@@ -256,7 +252,7 @@ class Dashboard:
         if len(concentration) >= 20:
             share = concentration.loc[19, "cumulative_share_pct"]
             findings.append(f"The top 20 items make up **{share:.0f}%** of all purchases.")
-        strongest = graph.strongest_pairs(1, "lift", self._reliable_min_count())
+        strongest = graph.strongest_pairs(1, "lift", self.app.reliable_min_count)
         if strongest:
             findings.append(RANKINGS["lift"].explain(strongest[0]))
         return findings
@@ -325,7 +321,7 @@ class Dashboard:
                                            key="ranking") or "lift"
             k = c2.slider("Results", 3, 30, self.app.top_k)
             min_count = int(c3.number_input("Minimum baskets together", min_value=1,
-                                            value=self._reliable_min_count(),
+                                            value=self.app.reliable_min_count,
                                             help="Ignore pairs seen in fewer baskets: "
                                                  "lift is unreliable for very rare pairs."))
             st.caption(f"**{ranking}**: {RANKINGS[ranking].description}")
@@ -475,7 +471,7 @@ class Dashboard:
         for name in names:
             if name not in graph.items():
                 continue
-            for a in graph.recommend(name, 5, "confidence", self._reliable_min_count()):
+            for a in graph.recommend(name, 5, "confidence", self.app.reliable_min_count):
                 if a.other not in names and a.confidence > best.get(a.other, (0, ""))[0]:
                     best[a.other] = (a.confidence, name)
         top = sorted(best.items(), key=lambda kv: -kv[1][0])[:4]
