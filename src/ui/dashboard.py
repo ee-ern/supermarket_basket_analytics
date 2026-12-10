@@ -27,7 +27,6 @@ from src.ui import web_components as ui  # noqa: E402
 
 CONFIG_ENV = "BASKET_CONFIG"      # optional: path to another config.yaml (used by tests)
 BASKET_LIST_LIMIT = 300
-FILTER_KEYS = ["f_dates", "f_year", "f_month", "f_member", "f_item", "f_size"]
 
 
 @dataclass(frozen=True)
@@ -128,11 +127,18 @@ class Dashboard:
 
     # ---------- dashboard ----------
 
+    def _filter_defaults(self) -> dict[str, object]:
+        largest = int(self.app.analytics.basket_size_stats()["max"])
+        return {"f_dates": (), "f_year": "All", "f_month": "All", "f_member": 0,
+                "f_item": "", "f_size": (1, largest)}
+
     def _filter_controls(self) -> None:
         coverage = self.app.analytics.available_range()
-        largest = int(self.app.analytics.basket_size_stats()["max"])
+        defaults = self._filter_defaults()
+        for key, value in defaults.items():
+            st.session_state.setdefault(key, value)
         st.markdown("**:material/filter_alt: Filters**")
-        st.date_input("Date range", value=(), min_value=coverage["first_date"],
+        st.date_input("Date range", min_value=coverage["first_date"],
                       max_value=coverage["last_date"], key="f_dates")
         c1, c2 = st.columns(2)
         c1.selectbox("Year", ["All", *coverage["years"]], key="f_year")
@@ -141,14 +147,15 @@ class Dashboard:
         st.number_input("Member number", min_value=0, step=1, key="f_member",
                         help="0 = all members")
         st.text_input("Item name contains", placeholder="e.g. milk", key="f_item")
-        st.slider("Basket size (items)", 1, largest, (1, largest), key="f_size")
+        st.slider("Basket size (items)", 1, defaults["f_size"][1], key="f_size")
         st.button("Clear filters", icon=":material/filter_alt_off:", width="stretch",
-                  on_click=self._clear_filters)
+                  on_click=self._clear_filters, args=(defaults,))
 
     @staticmethod
-    def _clear_filters() -> None:
-        for key in FILTER_KEYS:
-            st.session_state.pop(key, None)
+    def _clear_filters(defaults: dict[str, object]) -> None:
+        # write the defaults back so every widget shows them again
+        for key, value in defaults.items():
+            st.session_state[key] = value
 
     def _criteria(self) -> BasketFilter:
         s = st.session_state

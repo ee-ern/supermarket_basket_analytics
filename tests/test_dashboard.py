@@ -80,10 +80,20 @@ def test_sidebar_filters_drive_the_dashboard(dashboard) -> None:
     assert any("No baskets match" in w.value for w in app_test.warning)
 
 
-def test_clear_filters(dashboard) -> None:
+def test_clear_filters_puts_every_control_back(dashboard) -> None:
     app_test, _ = dashboard
+    app_test.selectbox(key="f_year").set_value(2015).run()
+    app_test.selectbox(key="f_month").set_value(1).run()
     app_test.number_input(key="f_member").set_value(1001).run()
+    app_test.text_input(key="f_item").set_value("milk").run()
+    app_test.slider(key="f_size").set_value((2, 3)).run()
     next(b for b in app_test.button if b.label == "Clear filters").click().run()
+    assert app_test.selectbox(key="f_year").value == "All"
+    assert app_test.selectbox(key="f_month").value == "All"
+    assert app_test.number_input(key="f_member").value == 0
+    assert app_test.text_input(key="f_item").value == ""
+    assert app_test.slider(key="f_size").value == (1, 3)        # 3 = largest sample basket
+    assert app_test.date_input(key="f_dates").value == ()
     assert "all baskets" in app_test.caption[0].value
 
 
