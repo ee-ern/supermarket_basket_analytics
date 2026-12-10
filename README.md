@@ -32,37 +32,34 @@ python src/main.py
 ```
 
 The dashboard opens in your browser at http://localhost:8501. Stop it with
-`Ctrl+C` in the terminal. On the first start the database is empty, so it is
-filled automatically from the CSV set in `config.yaml`.
+`Ctrl+C` in the terminal.
+
+Loading the CSV is a backend step. On the first start the database is empty,
+so `main.py` cleans the CSV set in `config.yaml` and loads it into SQLite,
+printing the cleaning report. To clean and load it again (this replaces any
+edits made in the dashboard):
+
+```bash
+python src/main.py --reload
+```
 
 ### Dashboard pages
 
 | Page | What it does |
 |------|--------------|
-| Overview | Headline numbers, monthly trend, top items and automatic key findings |
-| Filter & analyse | Member, item text, date range, year, month and basket size (combined with AND); summary, top items in the selection, CSV download |
-| Search records (SQL) | Parameterised SQL search by member, item and date range |
-| Manage baskets | Choose a member and basket; add baskets and items, edit quantities, remove items, delete (with confirmation) |
-| Items & members | Most/least purchased items, most active members, purchases per member, common pairs, "also bought" |
-| Trends | Baskets per month and weekday, basket size distribution, busiest days |
-| Recommendations | Co-occurrence graph: top-k recommendations (heap) by lift / confidence / count, strongest pairs, centrality, related items (BFS) |
-| SQL queries | Six example queries with their SQL, or your own query (read-only) |
-| Charts & exports | Six PNG charts and a multi-sheet Excel report |
-| Load data | Preview and reload the CSV set in config.yaml; shows the cleaning report and fixed item names |
+| Dashboard | Filters in the sidebar (date range, year, month, member, item, basket size) drive everything on the page. Tabs: **Overview** (headline numbers, key findings, monthly trend, top items, basket-size donut, data-quality report), **Trends** (daily line with 7-day average, weekday × month heatmap, weekday bars, year-on-year bars), **Products** (top and bottom items, sales concentration curve, bought-together heatmap, common pairs), **Customers** (visit histogram, visits-vs-variety bubbles, top members, member table). **Export**: Excel report of every analysis and the basket lines as CSV, both following the filters; every chart has its own *Download as PNG* and *Show data* buttons (hover over it) |
+| Recommendations | Co-occurrence graph: top-k recommendations (heap) by lift / confidence / count, strongest pairs, most connected items, related items (BFS) and an item network |
+| Manage baskets | Search baskets by member, item and date; open one to change quantities, remove or add items, get "often bought with this basket" suggestions, create a new basket or delete one (with confirmation) |
 
-Every page visit, change, search, filter and download is logged to
-`outputs/logs/activity.log`.
+Every page visit, change and download is logged to `outputs/logs/activity.log`.
 
 ## How changes are saved
 
 Every add, update and delete is written to the SQLite file
 `data/processed/supermarket_baskets.db` inside a transaction, so it is kept
-after the program closes. Every analysis, chart, recommendation and export
-reads from that database, and the analytics and the co-occurrence graph reload
-automatically after a change, so results always include your edits.
-
-Loading data again (*Load data* page) **replaces** the database with the CSV
-and therefore removes manual edits.
+after the program closes. The analytics and the co-occurrence graph reload
+automatically after a change, so every chart, recommendation and export
+includes your edits.
 
 ## Test
 
@@ -79,7 +76,7 @@ independent calculations (SQL vs pandas, the graph vs networkx).
 
 | Section | Settings |
 |---------|----------|
-| `paths` | dataset, cleaned CSV, database, schema folder, charts, exports, log file |
+| `paths` | dataset, cleaned CSV, database, schema folder, log file |
 | `dataset.columns` | which CSV header holds the member, date and item |
 | `cleaning` | date format; duplicate policy: `aggregate_quantity` (default), `drop` or `keep` |
 | `analytics` | `top_k` (default ranking size), `min_cooccurrence_count` (minimum baskets for a pair) |
@@ -95,7 +92,7 @@ component once and connects them; the dashboard only talks to that object.
 
 ```
 ui            web dashboard: input, validation messages, display
- └── services / algorithms   analytics (pandas), co-occurrence graph, charts, exports
+ └── services / algorithms   analytics (pandas), co-occurrence graph, Excel export
       └── db                 BasketRepository: the only code that writes SQL
            └── SQLite        members, items, baskets, basket_items (3NF)
 core (config, logging, exceptions) and data (loading, cleaning) support all layers.
@@ -118,14 +115,14 @@ rest of the system.
 ├── data/raw/                    original dataset (never modified)
 ├── data/processed/              cleaned CSV + SQLite database (generated)
 ├── src/
-│   ├── main.py                  entry point: starts the dashboard
+│   ├── main.py                  entry point: loads the data if needed, starts the dashboard
 │   ├── app.py                   builds and connects all components
 │   ├── core/                    config_manager, activity_logger, exceptions
 │   ├── data/                    data_loader, data_cleaner
 │   ├── db/                      database_manager, basket_repository, schema/*.sql
 │   ├── algorithms/              cooccurrence_graph, ranking (strategies)
-│   ├── services/                basket_analytics, visualisation_service, report_exporter
-│   └── ui/                      dashboard (pages), web_components (charts, tables)
+│   ├── services/                basket_analytics, report_exporter
+│   └── ui/                      dashboard (pages), charts (Altair), web_components
 ├── tests/                       one test file per module + fixtures
-└── outputs/                     charts/, exports/, logs/ (generated)
+└── outputs/logs/               activity log (generated)
 ```

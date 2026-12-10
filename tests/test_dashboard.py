@@ -11,9 +11,7 @@ from src.db.database_manager import DEFAULT_SCHEMA_DIR
 from src.ui.dashboard import nav_key
 
 DASHBOARD = str(Path(__file__).resolve().parents[1] / "src" / "ui" / "dashboard.py")
-PAGES = ["Overview", "Filter & analyse", "Search records (SQL)", "Manage baskets",
-         "Items & members", "Trends", "Recommendations", "SQL queries", "Charts & exports",
-         "Load data"]
+PAGES = ["Dashboard", "Recommendations", "Manage baskets"]
 
 
 def make_config(tmp_path: Path, config_data: dict, write_config, sample_csv_path) -> ConfigManager:
@@ -56,6 +54,13 @@ def test_every_page_renders_without_errors(dashboard, page) -> None:
     assert app_test.title[0].value == page
 
 
+def test_only_three_pages_and_no_sql_or_upload(dashboard) -> None:
+    app_test, _ = dashboard
+    nav = [b.label for b in app_test.button if b.key and b.key.startswith("nav_")]
+    assert nav == PAGES
+    assert not app_test.text_area                       # no SQL box anywhere
+
+
 def test_overview_metrics_come_from_the_data(dashboard, sample_expected) -> None:
     app_test, _ = dashboard
     values = {m.label: m.value for m in app_test.metric}
@@ -65,62 +70,86 @@ def test_overview_metrics_come_from_the_data(dashboard, sample_expected) -> None
     assert "whole milk" in findings and "busiest month" in findings
 
 
-def test_filter_form(dashboard) -> None:
-    app_test, _ = open_page(dashboard[0], "Filter & analyse"), None
-    app_test.text_input[0].set_value("milk")
-    next(b for b in app_test.button if b.label == "Apply filters").click().run()
-    assert "item=milk" in app_test.subheader[0].value
-    assert len(app_test.dataframe[0].value) == 6          # 5 whole milk + 1 uht-milk
-
-
-def test_sql_search_form(dashboard) -> None:
-    app_test = open_page(dashboard[0], "Search records (SQL)")
-    app_test.number_input[0].set_value(1001)
-    next(b for b in app_test.button if b.label == "Search").click().run()
-    assert len(app_test.dataframe[0].value) == 4
-
-
-def test_create_basket_and_add_item(dashboard) -> None:
-    app_test = open_page(dashboard[0], "Manage baskets")
-    member = next(n for n in app_test.number_input if n.label == "Member number")
-    member.set_value(2000).run()
-    assert any("has no baskets yet" in i.value for i in app_test.info)
-    next(b for b in app_test.button if b.label == "Create basket").click().run()
-    assert any("Created basket 7 for member 2000" in s.value for s in app_test.success)
-    assert "Basket #7" in "".join(m.value for m in app_test.markdown)
-    app_test.selectbox(key="add_item_7").set_value("soda")
-    app_test.number_input(key="qty_7").set_value(3)
-    app_test.button(key="add_7").click().run()
+def test_sidebar_filters_drive_the_dashboard(dashboard) -> None:
+    app_test, _ = dashboard
+    app_test.number_input(key="f_member").set_value(1001).run()
+    assert "member_id=1001" in app_test.caption[0].value
+    assert {m.label: m.value for m in app_test.metric}["Baskets"] == "2"
+    app_test.text_input(key="f_item").set_value("cheese").run()
     assert not app_test.exception
+    assert any("No baskets match" in w.value for w in app_test.warning)
 
 
-def test_delete_button_needs_confirmation(dashboard) -> None:
+def test_clear_filters(dashboard) -> None:
+    app_test, _ = dashboard
+    app_test.number_input(key="f_member").set_value(1001).run()
+    next(b for b in app_test.button if b.label == "Clear filters").click().run()
+    assert "all baskets" in app_test.caption[0].value
+
+
+def test_basket_search_lists_whole_baskets(dashboard) -> None:
     app_test = open_page(dashboard[0], "Manage baskets")
-    basket = app_test.session_state["basket_choice"]           # newest basket of member 1001
-    assert app_test.button(key=f"delete_{basket}").disabled
-    app_test.checkbox(key=f"sure_{basket}").check().run()
-    app_test.button(key=f"delete_{basket}").click().run()
-    assert any(f"Deleted basket {basket}" in s.value for s in app_test.success)
+    app_test.number_input(key="m_member").set_value(1001).run()
+    assert len(app_test.dataframe[0].value) == 2
+    app_test.text_input(key="m_item").set_value("yogurt").run()
+    assert len(app_test.dataframe[0].value) == 1
 
 
-def test_basket_editor_saves_quantity_and_removal(app_config_for_editor) -> None:
-    # The editor's save logic, called directly with an edited table.
-    import pandas as pd
+def open_basket(app_test: AppTest, basket_id: int) -> AppTest:
+    open_page(app_test, "Manage baskets")
+    app_test.session_state["basket_id"] = basket_id
+    return app_test.run()
 
+
+def test_edit_quantity_remove_and_add_items(dashboard) -> None:
+    app_test, config = dashboard
+    open_basket(app_test, 1)
+    assert "Basket #1" in "".join(m.value for m in app_test.markdown)
+    app_test.number_input(key="qty_1_whole milk").set_value(4).run()
+    app_test.button(key="del_1_rolls/buns").click().run()
+    form_item = next(s for s in app_test.selectbox if s.placeholder.startswith("Search"))
+    form_item.set_value("soda")
+    next(b for b in app_test.button if b.label == "Add to basket").click().run()
+    assert not app_test.exception
     from src.app import BasketApp
-    from src.ui.dashboard import Dashboard
 
-    app = BasketApp(app_config_for_editor)
-    app.load_dataset()
-    original = pd.DataFrame(app.repository.get_basket(1)["items"]).assign(remove=False)
-    edited = original.copy()
-    edited.loc[edited["item_name"] == "whole milk", "quantity"] = 5
-    edited.loc[edited["item_name"] == "rolls/buns", "remove"] = True
-    changes = Dashboard(app).apply_basket_edits(1, original, edited)
-    assert changes == ["Removed rolls/buns.", "whole milk: quantity 5."]
-    assert app.repository.get_basket(1)["items"] == [{"item_name": "whole milk", "quantity": 5}]
-    assert Dashboard(app).apply_basket_edits(1, edited.iloc[1:], edited.iloc[1:]) == []
+    app = BasketApp(config)
+    items = {line["item_name"]: line["quantity"] for line in app.repository.get_basket(1)["items"]}
     app.close()
+    assert items == {"whole milk": 4, "soda": 1}
+
+
+def test_suggestion_adds_item_in_one_click(dashboard) -> None:
+    app_test, config = dashboard
+    open_basket(app_test, 6)                                  # uht-milk + whole milk
+    app_test.button(key="sug_6_rolls/buns").click().run()     # whole milk's usual partner
+    from src.app import BasketApp
+
+    app = BasketApp(config)
+    names = {line["item_name"] for line in app.repository.get_basket(6)["items"]}
+    app.close()
+    assert "rolls/buns" in names
+
+
+def test_new_basket_dialog(dashboard) -> None:
+    app_test = open_page(dashboard[0], "Manage baskets")
+    next(b for b in app_test.button if b.label == "New basket").click().run()
+    next(n for n in app_test.number_input if n.label == "Member number" and n.key is None
+         ).set_value(2000)
+    next(b for b in app_test.button if b.label == "Create basket").click().run()
+    assert app_test.session_state["basket_id"] == 7
+    assert "Basket #7" in "".join(m.value for m in app_test.markdown)
+
+
+def test_delete_asks_first(dashboard) -> None:
+    app_test, _ = dashboard
+    open_basket(app_test, 2)
+    next(b for b in app_test.button if b.label == "Delete basket").click().run()
+    assert any("can't be undone" in m.value for m in app_test.markdown)
+    next(b for b in app_test.button if b.label == "Delete").click().run()
+    assert "basket_id" not in app_test.session_state
+    app_test.number_input(key="m_member").set_value(1001).run()
+    assert len(app_test.dataframe[0].value) == 1
 
 
 def test_recommendations_use_selected_ranking(dashboard) -> None:
@@ -128,36 +157,18 @@ def test_recommendations_use_selected_ranking(dashboard) -> None:
     app_test.session_state["ranking"] = "count"
     app_test.run()
     assert any("**count**" in c.value for c in app_test.caption)
-    assert any("bought together in" in s.value for s in app_test.success)
     assert not app_test.exception
 
 
-def test_custom_sql_is_read_only(dashboard) -> None:
-    app_test = open_page(dashboard[0], "SQL queries")
-    app_test.text_area[0].set_value("DELETE FROM items")
-    next(b for b in app_test.button if b.label == "Run query").click().run()
-    assert any("Query rejected" in e.value for e in app_test.error)
-
-
-def test_charts_and_excel_buttons(dashboard) -> None:
-    app_test, config = dashboard
-    open_page(app_test, "Charts & exports")
-    next(b for b in app_test.button if b.label == "Create PNG charts").click().run()
-    next(b for b in app_test.button if b.label == "Create Excel report").click().run()
-    assert len(list(config.path("charts_dir").glob("*.png"))) == 6
-    assert len(list(config.path("exports_dir").glob("*.xlsx"))) == 1
-
-
 def test_sidebar_link_keys() -> None:
+    assert nav_key("Manage baskets") == "nav_manage_baskets"
     assert nav_key("Filter & analyse") == "nav_filter_analyse"
-    assert nav_key("Search records (SQL)") == "nav_search_records_sql"
 
 
 def test_user_activity_is_logged(dashboard) -> None:
     app_test, config = dashboard
-    open_page(app_test, "Trends")
-    open_page(app_test, "Search records (SQL)")
-    next(b for b in app_test.button if b.label == "Search").click().run()
+    open_basket(app_test, 1)
+    app_test.number_input(key="qty_1_whole milk").set_value(3).run()
     log = config.path("log_file").read_text(encoding="utf-8")
-    assert "ACTION open_page | page='Trends'" in log
-    assert "ACTION search_records" in log
+    assert "ACTION open_page | page='Manage baskets'" in log
+    assert "ACTION update_quantity" in log

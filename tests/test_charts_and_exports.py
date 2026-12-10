@@ -1,7 +1,9 @@
-# Tests for charts and Excel export.
+# Tests for the dashboard charts and the Excel export.
 
+import io
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import pytest
 from openpyxl import load_workbook
@@ -13,10 +15,8 @@ from src.db.basket_repository import BasketRepository
 from src.db.database_manager import DatabaseManager
 from src.services.basket_analytics import BasketAnalytics
 from src.services.report_exporter import ReportExporter
-from src.services.visualisation_service import VisualisationService
+from src.ui import charts
 from tests.helpers import REQUIRED, make_cleaner
-
-PNG_SIGNATURE = b"\x89PNG"
 
 
 @pytest.fixture
@@ -28,68 +28,77 @@ def loaded(sample_csv_path: Path):
     repo.load_cleaned_data(result.data)
     analytics = BasketAnalytics(repo, default_n=5)
     graph = ItemCooccurrenceGraph.from_lines(analytics.lines)
-    yield analytics, graph, result.report
+    cleaning = {"Cleaning": pd.DataFrame(result.report.summary_rows(), columns=["step", "value"]),
+                "Name fixes": result.report.name_mapping_frame()}
+    yield analytics, graph, cleaning
     db.close()
 
 
-def test_create_all_charts(loaded, tmp_path: Path) -> None:
+def every_chart(analytics: BasketAnalytics, graph: ItemCooccurrenceGraph) -> dict[str, object]:
+    recs = graph.to_frame(graph.recommend("whole milk", 5))
+    return {
+        "monthly": charts.monthly_trend(analytics.monthly_activity()),
+        "years": charts.year_comparison(analytics.monthly_activity()),
+        "daily": charts.daily_trend(analytics.daily_activity()),
+        "heatmap": charts.activity_heatmap(analytics.activity_heatmap()),
+        "weekday": charts.weekday_columns(analytics.weekday_activity()),
+        "donut": charts.basket_size_donut(analytics.basket_size_distribution()),
+        "top": charts.top_items_bars(analytics.top_items(5)),
+        "bottom": charts.bottom_items_lollipop(analytics.bottom_items(5)),
+        "concentration": charts.item_concentration(analytics.item_concentration()),
+        "pairs_heatmap": charts.pair_heatmap(analytics.pair_matrix(5)),
+        "pairs": charts.common_pairs_bars(analytics.common_pairs(5)),
+        "members_hist": charts.member_histogram(analytics.member_frequency()),
+        "bubbles": charts.member_bubbles(analytics.purchases_per_member()),
+        "members": charts.top_members_bars(analytics.most_active_members(5)),
+        "lift": charts.recommendation_bars(recs, "lift", "whole milk"),
+        "confidence": charts.recommendation_bars(recs, "confidence", "whole milk"),
+        "central": charts.central_items_bars(pd.DataFrame(graph.centrality(5))),
+        "network": charts.network(graph),
+    }
+
+
+def test_every_chart_builds_a_valid_spec(loaded) -> None:
     analytics, graph, _ = loaded
-    paths = VisualisationService(tmp_path / "charts").create_all(analytics, graph, n=5)
-    assert [p.name for p in paths] == ["top_items.png", "monthly_trend.png",
-                                       "basket_sizes.png", "active_members.png",
-                                       "weekday_activity.png", "cooccurrence_network.png"]
-    for path in paths:
-        assert path.read_bytes()[:4] == PNG_SIGNATURE and path.stat().st_size > 5_000
+    for name, chart in every_chart(analytics, graph).items():
+        assert isinstance(chart, alt.TopLevelMixin), name
+        spec = chart.to_dict()
+        assert spec["$schema"].startswith("https://vega.github.io/schema/vega-lite"), name
 
 
-def test_chart_rejects_empty_table(tmp_path: Path) -> None:
-    with pytest.raises(DataValidationError, match="No data"):
-        VisualisationService(tmp_path).top_items_chart(pd.DataFrame(), 0)
+def test_charts_use_the_macaron_palette(loaded) -> None:
+    analytics, _, _ = loaded
+    spec = str(charts.top_items_bars(analytics.top_items(5)).to_dict())
+    assert charts.ROSE in spec
 
 
-def test_chart_rejects_wrong_columns(tmp_path: Path) -> None:
-    with pytest.raises(DataValidationError, match="needs columns"):
-        VisualisationService(tmp_path).basket_size_chart(pd.DataFrame({"x": [1]}))
+def test_charts_follow_a_filtered_selection(loaded) -> None:
+    from src.services.basket_analytics import BasketFilter
+
+    analytics, _, _ = loaded
+    view = analytics.subset(BasketFilter(member_id=1001))
+    data = charts.top_items_bars(view.top_items(5)).to_dict()["datasets"]
+    rows = next(iter(data.values()))
+    assert {row["item_name"] for row in rows} == {"whole milk", "rolls/buns", "yogurt"}
 
 
-def test_create_all_on_empty_database(tmp_path: Path) -> None:
-    db = DatabaseManager(":memory:")
-    db.initialise_schema()
-    analytics = BasketAnalytics(BasketRepository(db))
-    with pytest.raises(DataValidationError, match="empty"):
-        VisualisationService(tmp_path).create_all(analytics, ItemCooccurrenceGraph())
-    db.close()
-
-
-def test_full_excel_report(loaded, tmp_path: Path) -> None:
+def test_full_excel_report(loaded) -> None:
     analytics, graph, cleaning = loaded
-    path = ReportExporter(tmp_path).export_full_report(analytics, graph, n=5,
-                                                       cleaning=cleaning)
-    workbook = load_workbook(path, read_only=True)
-    assert workbook.sheetnames == [
-        "Cleaning", "Name fixes", "Overview", "Top items", "Bottom items", "Active members",
-        "Member spread", "Monthly", "Weekday", "Basket sizes", "Common pairs", "Pairs by lift",
-        "Central items"]
-    top = pd.read_excel(path, sheet_name="Top items")
+    sheets = ReportExporter().full_report_sheets(analytics, graph, n=5, cleaning=cleaning)
+    data = io.BytesIO(ReportExporter.to_excel(sheets))
+    workbook = load_workbook(data, read_only=True)
+    assert workbook.sheetnames[:3] == ["Cleaning", "Name fixes", "Overview"]
+    assert "Pairs by lift" in workbook.sheetnames
+    top = pd.read_excel(data, sheet_name="Top items")
     assert top.loc[0, "item_name"] == "whole milk"
-    cleaning_sheet = pd.read_excel(path, sheet_name="Cleaning")
-    assert cleaning_sheet.loc[0, "step"] == "Raw rows"
+    assert pd.read_excel(data, sheet_name="Cleaning").loc[0, "step"] == "Raw rows"
 
 
-def test_excel_reports_never_overwrite(loaded, tmp_path: Path) -> None:
-    analytics, graph, _ = loaded
-    exporter = ReportExporter(tmp_path)
-    first = exporter.export_full_report(analytics, graph, n=5)
-    second = exporter.export_full_report(analytics, graph, n=5)
-    assert first != second and first.exists() and second.exists()
-
-
-def test_excel_with_only_empty_tables_rejected(tmp_path: Path) -> None:
+def test_excel_with_only_empty_tables_rejected() -> None:
     with pytest.raises(DataValidationError, match="empty"):
-        ReportExporter(tmp_path).export_excel({"Empty": pd.DataFrame()}, "nothing")
+        ReportExporter.to_excel({"Empty": pd.DataFrame()})
 
 
-def test_excel_skips_empty_sheets(tmp_path: Path) -> None:
-    path = ReportExporter(tmp_path).export_excel(
-        {"Data": pd.DataFrame({"a": [1]}), "Empty": pd.DataFrame()}, "test")
-    assert load_workbook(path, read_only=True).sheetnames == ["Data"]
+def test_excel_skips_empty_sheets() -> None:
+    data = ReportExporter.to_excel({"Data": pd.DataFrame({"a": [1]}), "Empty": pd.DataFrame()})
+    assert load_workbook(io.BytesIO(data), read_only=True).sheetnames == ["Data"]

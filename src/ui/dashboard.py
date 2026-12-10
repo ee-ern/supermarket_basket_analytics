@@ -6,6 +6,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -20,14 +21,14 @@ from src.algorithms import RANKINGS  # noqa: E402
 from src.app import BasketApp  # noqa: E402
 from src.core import BasketAppError, ConfigManager  # noqa: E402
 from src.core.config_manager import DEFAULT_CONFIG_PATH  # noqa: E402
-from src.data import CleaningReport, DataLoader  # noqa: E402
-from src.db import EXAMPLE_QUERIES  # noqa: E402
-from src.services import BasketFilter  # noqa: E402
+from src.services import BasketAnalytics, BasketFilter  # noqa: E402
+from src.ui import charts  # noqa: E402
 from src.ui import web_components as ui  # noqa: E402
 
 CONFIG_ENV = "BASKET_CONFIG"      # optional: path to another config.yaml (used by tests)
-# pairs seen in fewer than 0.1% of baskets give unreliable lift values
-RELIABLE_PAIR_SHARE = 0.001
+RELIABLE_PAIR_SHARE = 0.001       # pairs in fewer than 0.1% of baskets give unreliable lift
+BASKET_LIST_LIMIT = 300
+FILTER_KEYS = ["f_dates", "f_year", "f_month", "f_member", "f_item", "f_size"]
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class Page:
 
 @st.cache_resource(on_release=BasketApp.close)
 def get_app(config_path: str) -> BasketApp:
-    # Created once; Streamlit reruns this file on every click.
+    # created once; Streamlit reruns this file on every click
     app = BasketApp(ConfigManager(config_path))
     if not app.has_data():
         app.load_dataset()
@@ -48,38 +49,27 @@ def get_app(config_path: str) -> BasketApp:
 
 
 def nav_key(title: str) -> str:
-    # 'Filter & analyse' -> 'nav_filter_analyse'.
+    # 'Manage baskets' -> 'nav_manage_baskets'
     return "nav_" + "_".join("".join(c if c.isalnum() else " " for c in title.lower()).split())
+
+
+def show(chart: object) -> None:
+    st.altair_chart(chart, width="stretch")
 
 
 class Dashboard:
     def __init__(self, app: BasketApp) -> None:
         self.app = app
         pages = [
-            Page("Overview", "dashboard", "Headline numbers, trends and key findings.",
-                 self.overview),
-            Page("Filter & analyse", "filter_alt",
-                 "Combine criteria to focus on a part of the data, then download it.",
-                 self.filter_page),
-            Page("Search records (SQL)", "search",
-                 "Look up basket lines with a parameterised SQL search.", self.search_page),
-            Page("Manage baskets", "edit_note",
-                 "Add, edit or delete baskets. Changes are saved and every page updates.",
-                 self.manage_page),
-            Page("Items & members", "leaderboard",
-                 "What sells most and least, who shops most, and what is bought together.",
-                 self.insights_page),
-            Page("Trends", "trending_up", "Activity over months and weekdays, and basket sizes.",
-                 self.trends_page),
+            Page("Dashboard", "space_dashboard",
+                 "Sales, trends, products and customers. Use the filters on the left; "
+                 "every chart and export follows them.", self.dashboard_page),
             Page("Recommendations", "hub",
                  "\"Customers who bought this also bought...\" from the co-occurrence graph.",
                  self.recommendations_page),
-            Page("SQL queries", "database", "Ready-made example queries, or write your own.",
-                 self.sql_page),
-            Page("Charts & exports", "download", "Save charts, Excel reports and CSV files.",
-                 self.exports_page),
-            Page("Load data", "upload_file", "Reload the dataset from the CSV set in config.yaml.",
-                 self.load_page),
+            Page("Manage baskets", "shopping_basket",
+                 "Find, create, edit and delete baskets. Changes are saved straight away.",
+                 self.manage_page),
         ]
         self.pages = {page.title: page for page in pages}
 
@@ -91,11 +81,10 @@ class Dashboard:
         if st.session_state.get("last_page") != page.title:          # log each page visit once
             st.session_state["last_page"] = page.title
             self.app.logger.log_action("open_page", page=page.title)
-        ui.page_header(page.title, page.description)
         self._show_flash()
         try:
-            if page.title != "Load data" and not self.app.has_data():
-                raise BasketAppError("The database is empty. Open 'Load data' first.")
+            if not self.app.has_data():
+                raise BasketAppError("The database is empty. Run: python src/main.py --reload")
             page.render()
         except BasketAppError as exc:          # expected problems: show, never crash
             st.error(str(exc), icon=":material/error:")
@@ -105,22 +94,23 @@ class Dashboard:
         st.session_state.setdefault("page", next(iter(self.pages)))
         with st.sidebar:
             st.markdown("### :material/shopping_cart: Basket Analytics")
-            counts = self.app.repository.summary_counts()
-            st.caption(f"{counts['baskets']:,} baskets · {counts['members']:,} members · "
-                       f"{counts['items']:,} items")
             for title, page in self.pages.items():
                 if st.button(title, icon=f":material/{page.icon}:", key=nav_key(title),
                              type="tertiary", width="stretch"):
                     st.session_state["page"] = title
+            if st.session_state["page"] == "Dashboard":
+                st.divider()
+                self._filter_controls()
             st.divider()
-            st.caption(f"Version {__version__}")
+            counts = self.app.repository.summary_counts()
+            st.caption(f"{counts['baskets']:,} baskets · {counts['members']:,} members · "
+                       f"{counts['items']:,} items  \nVersion {__version__}")
         ui.highlight_nav(nav_key(st.session_state["page"]))
         return st.session_state["page"]
 
     def _done(self, action: str, message: str, **details: object) -> None:
-        # Log a change and show the message after the rerun.
+        # log a change and show the message after the rerun
         st.session_state["flash"] = message
-        st.toast(message, icon=":material/check_circle:")
         self.app.logger.log_action(action, source="dashboard", **details)
 
     def _logged(self, action: str, **details: object) -> Callable[[], None]:
@@ -130,57 +120,130 @@ class Dashboard:
     def _show_flash() -> None:
         message = st.session_state.pop("flash", None)
         if message:
-            st.success(message, icon=":material/check_circle:")
+            st.toast(message, icon=":material/check_circle:")
 
     def _reliable_min_count(self) -> int:
         return max(self.app.min_pair_count, int(self.app.graph.basket_count * RELIABLE_PAIR_SHARE))
 
-    def _item_choice(self, label: str, key: str, allow_new: bool = False) -> str | None:
+    def _item_choice(self, label: str, key: str) -> str:
         items = self.app.graph.items()
-        if allow_new:
-            return st.selectbox(label, items, index=None, key=key, accept_new_options=True,
-                                placeholder="Choose or type an item...")
         default = self.app.analytics.top_items(1)["item_name"].iloc[0]
         return st.selectbox(label, items, index=items.index(default), key=key)
 
-    def overview(self) -> None:
-        a = self.app.analytics
-        o = a.overview()
-        ui.metrics({"baskets": o["baskets"], "members": o["members"], "items": o["items"],
-                    "basket_lines": o["basket_lines"]},
-                   help_text={"baskets": "A basket = one member's purchases on one day.",
-                              "basket_lines": "One line per item in a basket."})
-        ui.metrics({"units_bought": o["total_quantity"],
-                    "avg_items_per_basket": o["avg_items_per_basket"],
-                    "avg_baskets_per_member": o["avg_baskets_per_member"],
-                    "months_covered": len(a.available_range()["months"])})
-        st.caption(f"Data from {o['first_date']} to {o['last_date']}.")
-        st.subheader("Key findings")
-        ui.insights(self._key_findings())
-        left, right = st.columns(2)
-        with left, st.container(border=True):
-            ui.line_chart(a.monthly_activity(), "month", "baskets", "Baskets per month")
-        with right, st.container(border=True):
-            ui.bar_chart(a.top_items(), "item_name", "baskets", "Most purchased items")
-        if self.app.last_cleaning is not None:
-            with st.expander("Cleaning report (last load)", icon=":material/cleaning_services:"):
-                self._cleaning_report(self.app.last_cleaning)
+    # ---------- dashboard ----------
+
+    def _filter_controls(self) -> None:
+        coverage = self.app.analytics.available_range()
+        largest = int(self.app.analytics.basket_size_stats()["max"])
+        st.markdown("**:material/filter_alt: Filters**")
+        st.date_input("Date range", value=(), min_value=coverage["first_date"],
+                      max_value=coverage["last_date"], key="f_dates")
+        c1, c2 = st.columns(2)
+        c1.selectbox("Year", ["All", *coverage["years"]], key="f_year")
+        c2.selectbox("Month", ["All", *range(1, 13)], key="f_month",
+                     format_func=lambda m: m if m == "All" else date(2000, m, 1).strftime("%b"))
+        st.number_input("Member number", min_value=0, step=1, key="f_member",
+                        help="0 = all members")
+        st.text_input("Item name contains", placeholder="e.g. milk", key="f_item")
+        st.slider("Basket size (items)", 1, largest, (1, largest), key="f_size")
+        st.button("Clear filters", icon=":material/filter_alt_off:", width="stretch",
+                  on_click=self._clear_filters)
 
     @staticmethod
-    def _cleaning_report(report: CleaningReport) -> None:
-        left, right = st.columns([3, 2])
-        with left:
-            ui.table(pd.DataFrame(report.summary_rows(), columns=["step", "value"]))
-        with right:
-            st.markdown("**Item names fixed**")
-            ui.table(report.name_mapping_frame())
+    def _clear_filters() -> None:
+        for key in FILTER_KEYS:
+            st.session_state.pop(key, None)
 
-    def _key_findings(self) -> list[str]:
-        a, graph = self.app.analytics, self.app.graph
-        monthly = a.monthly_activity()
+    def _criteria(self) -> BasketFilter:
+        s = st.session_state
+        dates = s.get("f_dates") or ()
+        largest = int(self.app.analytics.basket_size_stats()["max"])
+        low, high = s.get("f_size", (1, largest))
+        criteria = BasketFilter(
+            member_id=int(s["f_member"]) if s.get("f_member") else None,
+            item=(s.get("f_item") or "").strip() or None,
+            date_from=dates[0] if len(dates) >= 1 else None,
+            date_to=dates[1] if len(dates) == 2 else None,
+            year=None if s.get("f_year", "All") == "All" else int(s["f_year"]),
+            month=None if s.get("f_month", "All") == "All" else int(s["f_month"]),
+            min_size=low if low > 1 else None,
+            max_size=high if high < largest else None)
+        criteria.validate()
+        return criteria
+
+    def dashboard_page(self) -> None:
+        criteria = self._criteria()
+        analytics, graph = self.app.selection(criteria)
+        title, export = st.columns([4, 1], vertical_alignment="bottom")
+        title.title("Dashboard")
+        title.caption("Showing **all baskets**." if not criteria.active()
+                      else f"Filtered: **{criteria.describe()}**")
+        self._export_menu(export, analytics, criteria)
+        if analytics.lines.empty:
+            st.warning("No baskets match these filters. Change or clear them in the sidebar.",
+                       icon=":material/search_off:")
+            return
+        overview, trends, products, customers = st.tabs(
+            [":material/insights: Overview", ":material/trending_up: Trends",
+             ":material/category: Products", ":material/group: Customers"])
+        with overview:
+            self._overview_tab(analytics, graph)
+        with trends:
+            self._trends_tab(analytics)
+        with products:
+            self._products_tab(analytics)
+        with customers:
+            self._customers_tab(analytics)
+
+    def _export_menu(self, column: st.delta_generator.DeltaGenerator,
+                     analytics: BasketAnalytics, criteria: BasketFilter) -> None:
+        with column.popover("Export", icon=":material/download:", width="stretch"):
+            st.caption("Exports follow the current filters.")
+            st.download_button("Excel report (all analyses)", lambda: self.app.report(criteria),
+                               file_name="basket_report.xlsx", icon=":material/table_view:",
+                               mime="application/vnd.openxmlformats-officedocument."
+                                    "spreadsheetml.sheet",
+                               on_click=self._logged("export_excel", filters=criteria.describe()),
+                               width="stretch")
+            ui.csv_download(analytics.lines, "basket_lines.csv", "Basket lines (CSV)",
+                            on_click=self._logged("export_csv", filters=criteria.describe()))
+            st.caption("To save a chart, hover over it and click :material/download: "
+                       "**Download as PNG**. :material/table: **Show data** shows its numbers.")
+
+    def _overview_tab(self, analytics: BasketAnalytics, graph: object) -> None:
+        o = analytics.overview()
+        ui.metrics({"baskets": o["baskets"], "members": o["members"], "items": o["items"],
+                    "units": o["total_quantity"], "avg_basket": o["avg_items_per_basket"],
+                    "avg_visits": o["avg_baskets_per_member"]}, columns=6,
+                   help_text={"baskets": "A basket = one member's purchases on one day.",
+                              "units": "Total quantity bought.",
+                              "avg_basket": "Average number of different items per basket.",
+                              "avg_visits": "Average number of baskets per member."})
+        ui.insights(self._key_findings(analytics, graph))
+        with st.container(border=True):
+            show(charts.monthly_trend(analytics.monthly_activity()))
+        left, right = st.columns([3, 2])
+        with left, st.container(border=True):
+            show(charts.top_items_bars(analytics.top_items(10)))
+        with right, st.container(border=True):
+            show(charts.basket_size_donut(analytics.basket_size_distribution()))
+        cleaning = self.app.cleaning_tables()
+        if cleaning:
+            with st.expander("Data quality: how the raw CSV was cleaned",
+                             icon=":material/cleaning_services:"):
+                left, right = st.columns([3, 2])
+                with left:
+                    ui.table(cleaning["Cleaning"])
+                if "Name fixes" in cleaning:
+                    with right:
+                        st.markdown("**Item names fixed**")
+                        ui.table(cleaning["Name fixes"])
+
+    def _key_findings(self, analytics: BasketAnalytics, graph: object) -> list[str]:
+        monthly = analytics.monthly_activity()
         busiest = monthly.loc[monthly["baskets"].idxmax()]
-        top = a.top_items(1).iloc[0]
-        sizes = a.basket_size_distribution()
+        top = analytics.top_items(1).iloc[0]
+        sizes = analytics.basket_size_distribution()
         common = sizes.loc[sizes["baskets"].idxmax()]
         findings = [
             f"**{top['item_name']}** is the most popular item, in "
@@ -189,224 +252,71 @@ class Dashboard:
             f"({common['share_pct']:.0f}% of all baskets).",
             f"The busiest month was **{busiest['month']}** with {busiest['baskets']:,} baskets.",
         ]
+        concentration = analytics.item_concentration()
+        if len(concentration) >= 20:
+            share = concentration.loc[19, "cumulative_share_pct"]
+            findings.append(f"The top 20 items make up **{share:.0f}%** of all purchases.")
         strongest = graph.strongest_pairs(1, "lift", self._reliable_min_count())
         if strongest:
             findings.append(RANKINGS["lift"].explain(strongest[0]))
         return findings
 
-    def filter_page(self) -> None:
-        coverage = self.app.analytics.available_range()
-        largest = int(self.app.analytics.basket_size_stats()["max"])
-        with st.form("filter"):
-            c1, c2, c3 = st.columns(3)
-            member = c1.number_input("Member number", min_value=0, step=1, value=0,
-                                     help="0 = any member")
-            item = c2.text_input("Item name contains", placeholder="e.g. milk")
-            dates = c3.date_input("Date range", value=(), min_value=coverage["first_date"],
-                                  max_value=coverage["last_date"])
-            c4, c5, c6 = st.columns(3)
-            year = c4.selectbox("Year", ["Any", *coverage["years"]])
-            month = c5.selectbox("Month", ["Any", *range(1, 13)])
-            sizes = c6.slider("Basket size (items)", 1, largest, (1, largest))
-            submitted = st.form_submit_button("Apply filters", type="primary",
-                                              icon=":material/filter_alt:")
-        if not submitted:
-            st.info("Set any criteria above and press **Apply filters**. "
-                    "Empty fields are ignored; criteria combine with AND.")
-            return
-        criteria = BasketFilter(
-            member_id=int(member) or None, item=item or None,
-            date_from=dates[0] if len(dates) >= 1 else None,
-            date_to=dates[1] if len(dates) == 2 else None,
-            year=None if year == "Any" else int(year),
-            month=None if month == "Any" else int(month),
-            min_size=sizes[0] if sizes[0] > 1 else None,
-            max_size=sizes[1] if sizes[1] < largest else None)
-        self._show_filter_result(criteria)
-
-    def _show_filter_result(self, criteria: BasketFilter) -> None:
-        result = self.app.analytics.filter(criteria)
-        self.app.logger.log_action("filter", source="dashboard", criteria=criteria.describe())
-        st.subheader(f"Matches for: {criteria.describe()}")
-        ui.metrics(self.app.analytics.filter_summary(criteria), columns=5)
-        if result.empty:
-            st.warning("Nothing matches these criteria. Try removing one.")
-            return
-        rows_tab, items_tab = st.tabs([":material/table: Rows", ":material/bar_chart: Top items"])
-        with rows_tab:
-            ui.table(result, height=420)
-            ui.csv_download(result, "filtered_basket_lines.csv", "Download these rows (CSV)",
-                            on_click=self._logged("download", file="filtered_basket_lines.csv",
-                                                  criteria=criteria.describe()))
-        with items_tab:
-            top = (self.app.analytics.item_frequencies(result)
-                   .sort_values("baskets", ascending=False).head(self.app.top_k))
-            ui.bar_chart(top, "item_name", "baskets", "Most common items in this selection")
-
-    def search_page(self) -> None:
-        with st.form("search"):
-            c1, c2, c3, c4 = st.columns(4)
-            member = c1.number_input("Member number", min_value=0, step=1, value=0,
-                                     help="0 = any member")
-            item = c2.text_input("Item name contains", placeholder="e.g. yogurt")
-            date_from = c3.date_input("From", value=None)
-            date_to = c4.date_input("To", value=None)
-            limit = st.slider("Maximum rows", 10, 5000, 500, step=10)
-            submitted = st.form_submit_button("Search", type="primary", icon=":material/search:")
-        if not submitted:
-            st.info("Fill in any fields and press **Search**. Leave everything empty to list all.")
-            return
-        rows = self.app.repository.search(member_id=int(member) or None, item=item or None,
-                                          date_from=date_from, date_to=date_to, limit=limit)
-        self.app.logger.log_action("search_records", source="dashboard", rows=len(rows))
-        st.caption(f"{len(rows):,} rows found (showing at most {limit:,}).")
-        ui.table([dict(row) for row in rows], height=450)
-
-    def manage_page(self) -> None:
-        left, right = st.columns([1, 2], gap="large")
-        with left:
-            member = self._member_panel()
-        with right:
-            basket_id = self._choose_basket(member)
-            if basket_id is not None:
-                self._basket_editor(basket_id)
-
-    def _member_panel(self) -> int:
+    @staticmethod
+    def _trends_tab(analytics: BasketAnalytics) -> None:
         with st.container(border=True):
-            st.markdown("**1. Choose a member**")
-            first = int(self.app.analytics.purchases_per_member()["member_id"].min())
-            member = int(st.number_input("Member number", min_value=1, step=1, value=first))
-            with st.form("new_basket", border=False):
-                st.markdown("**Start a new basket**")
-                day = st.date_input("Purchase date")
-                if st.form_submit_button("Create basket", icon=":material/add_shopping_cart:"):
-                    basket_id = self.app.repository.add_basket(member, day)
-                    st.session_state["basket_choice"] = basket_id
-                    self._done("add_basket", f"Created basket {basket_id} for member {member}.",
-                               basket_id=basket_id)
-                    self._show_flash()
-        return member
+            show(charts.daily_trend(analytics.daily_activity()))
+        left, right = st.columns([3, 2])
+        with left, st.container(border=True):
+            show(charts.activity_heatmap(analytics.activity_heatmap()))
+        with right, st.container(border=True):
+            show(charts.weekday_columns(analytics.weekday_activity()))
+        monthly = analytics.monthly_activity()
+        if monthly["month"].str[:4].nunique() > 1:
+            with st.container(border=True):
+                show(charts.year_comparison(monthly))
 
-    def _choose_basket(self, member: int) -> int | None:
-        baskets = {row["basket_id"]: row for row in
-                   self.app.repository.get_member_baskets(member)}
-        if not baskets:
-            st.info(f"Member {member} has no baskets yet. Create one on the left.")
-            return None
-        if st.session_state.get("basket_choice") not in baskets:
-            st.session_state["basket_choice"] = next(iter(baskets))
-        return st.selectbox(
-            "**2. Choose a basket**", list(baskets), key="basket_choice",
-            format_func=lambda b: f"Basket #{b} · {baskets[b]['purchase_date']} · "
-                                  f"{baskets[b]['distinct_items']} items")
-
-    def _basket_editor(self, basket_id: int) -> None:
-        basket = self.app.repository.get_basket(basket_id)
-        with st.container(border=True):
-            st.markdown(f"**Basket #{basket_id}** · member {basket['member_id']} · "
-                        f"{basket['purchase_date']}")
-            if basket["items"]:
-                self._edit_items(basket_id, basket["items"])
-            else:
-                st.caption("This basket is empty. Add an item below.")
-            self._add_item_form(basket_id)
-        with st.expander("Delete this basket", icon=":material/warning:"):
-            self._danger_zone(basket_id)
-
-    def _edit_items(self, basket_id: int, items: list[dict]) -> None:
-        table = pd.DataFrame(items).assign(remove=False)
-        edited = st.data_editor(
-            table, hide_index=True, width="stretch", key=f"editor_{basket_id}",
-            disabled=["item_name"],
-            column_config={
-                "item_name": st.column_config.TextColumn("Item"),
-                "quantity": st.column_config.NumberColumn("Quantity", min_value=1, step=1),
-                "remove": st.column_config.CheckboxColumn("Remove?")})
-        if st.button("Save changes", type="primary", icon=":material/save:"):
-            changes = self.apply_basket_edits(basket_id, table, edited)
-            if changes:
-                self._done("edit_basket", " ".join(changes), basket_id=basket_id)
-                # reset the editor so old edits aren't reapplied
-                st.session_state.pop(f"editor_{basket_id}", None)
-                st.rerun()
-            st.info("Nothing to save: no quantity changed and nothing was ticked.")
-
-    def apply_basket_edits(self, basket_id: int, original: pd.DataFrame,
-                           edited: pd.DataFrame) -> list[str]:
-        repo, changes = self.app.repository, []
-        for (_, before), (_, after) in zip(original.iterrows(), edited.iterrows(), strict=True):
-            item = before["item_name"]
-            if bool(after["remove"]):
-                repo.remove_item(basket_id, item)
-                changes.append(f"Removed {item}.")
-            elif int(after["quantity"]) != int(before["quantity"]):
-                repo.update_quantity(basket_id, item, int(after["quantity"]))
-                changes.append(f"{item}: quantity {int(after['quantity'])}.")
-        return changes
-
-    def _add_item_form(self, basket_id: int) -> None:
-        c1, c2, c3 = st.columns([3, 1, 1], vertical_alignment="bottom")
-        with c1:
-            item = self._item_choice("Add an item", f"add_item_{basket_id}", allow_new=True)
-        quantity = c2.number_input("Qty", min_value=1, step=1, value=1, key=f"qty_{basket_id}")
-        if c3.button("Add", icon=":material/add:", key=f"add_{basket_id}"):
-            if not item:
-                raise BasketAppError("Choose or type an item first.")
-            total = self.app.repository.add_item(basket_id, item, int(quantity))
-            self._done("add_item", f"{item}: quantity in basket is now {total}.",
-                       basket_id=basket_id, item=item)
-            st.rerun()
-
-    def _danger_zone(self, basket_id: int) -> None:
-        sure = st.checkbox("Yes, delete this basket and its items", key=f"sure_{basket_id}")
-        if st.button("Delete basket", type="primary", icon=":material/delete:",
-                     key=f"delete_{basket_id}", disabled=not sure):
-            self.app.repository.delete_basket(basket_id)
-            st.session_state.pop("basket_choice", None)
-            self._done("delete_basket", f"Deleted basket {basket_id}.", basket_id=basket_id)
-            st.rerun()
-
-    def insights_page(self) -> None:
-        a = self.app.analytics
-        n = st.slider("How many results", 5, 50, self.app.top_k)
-        items_tab, members_tab, pairs_tab, also_tab = st.tabs(
-            [":material/inventory_2: Items", ":material/group: Members",
-             ":material/link: Item pairs", ":material/add_shopping_cart: Also bought"])
-        with items_tab:
-            left, right = st.columns(2)
-            with left, st.container(border=True):
-                ui.bar_chart(a.top_items(n), "item_name", "baskets", f"Top {n} items")
-            with right, st.container(border=True):
-                ui.bar_chart(a.bottom_items(n), "item_name", "baskets", f"Bottom {n} items",
-                             order="ascending")
-        with members_tab:
-            ui.metrics(a.member_purchase_summary(), columns=5)
-            members = a.most_active_members(n).assign(member=lambda d: d["member_id"].astype(str))
-            ui.bar_chart(members, "member", "baskets", f"Top {n} most active members")
-        with pairs_tab:
-            pairs = a.common_pairs(n)
-            ui.bar_chart(pairs.assign(pair=pairs["item_a"] + " + " + pairs["item_b"]),
-                         "pair", "baskets", f"Top {n} item pairs")
-        with also_tab:
-            item = self._item_choice("Customers who bought...", "also_item")
-            ui.table(a.also_bought(item, n))
-
-    def trends_page(self) -> None:
-        a = self.app.analytics
-        with st.container(border=True):
-            ui.line_chart(a.monthly_activity(), "month", "baskets", "Baskets per month")
+    def _products_tab(self, analytics: BasketAnalytics) -> None:
+        n = st.slider("Items to show", 5, 25, self.app.top_k, key="n_items")
         left, right = st.columns(2)
         with left, st.container(border=True):
-            ui.bar_chart(a.weekday_activity(), "weekday", "baskets", "Baskets by day of the week",
-                         horizontal=False, order=None)
+            show(charts.top_items_bars(analytics.top_items(n)))
         with right, st.container(border=True):
-            ui.bar_chart(a.basket_size_distribution(), "basket_size", "baskets",
-                         "Basket size (distinct items)", horizontal=False, order=None)
-        ui.metrics(a.basket_size_stats(), columns=5)
-        with st.expander("Busiest days", icon=":material/calendar_month:"):
-            ui.table(a.daily_activity().sort_values("baskets", ascending=False).head(20))
+            show(charts.bottom_items_lollipop(analytics.bottom_items(n)))
+        with st.container(border=True):
+            show(charts.item_concentration(analytics.item_concentration()))
+        left, right = st.columns([3, 2])
+        with left, st.container(border=True):
+            show(charts.pair_heatmap(analytics.pair_matrix(10)))
+        with right, st.container(border=True):
+            pairs = analytics.common_pairs(n)
+            if pairs.empty:
+                st.info("No item pairs in this selection.")
+            else:
+                show(charts.common_pairs_bars(pairs))
+
+    def _customers_tab(self, analytics: BasketAnalytics) -> None:
+        summary = analytics.member_purchase_summary()
+        ui.metrics({"members": summary["members"], "mean_baskets": summary["mean"],
+                    "median_baskets": summary["median"], "most_baskets": summary["max"]})
+        left, right = st.columns(2)
+        with left, st.container(border=True):
+            show(charts.member_histogram(analytics.member_frequency()))
+        with right, st.container(border=True):
+            show(charts.member_bubbles(analytics.purchases_per_member()))
+        left, right = st.columns([2, 3])
+        with left, st.container(border=True):
+            show(charts.top_members_bars(analytics.most_active_members(self.app.top_k)))
+        with right, st.container(border=True):
+            st.markdown("**All members**")
+            members = analytics.purchases_per_member()
+            ui.table(members, height=330)
+            ui.csv_download(members, "members.csv", "Members (CSV)",
+                            on_click=self._logged("export_csv", table="members"))
+
+    # ---------- recommendations ----------
 
     def recommendations_page(self) -> None:
+        ui.page_header("Recommendations", self.pages["Recommendations"].description)
         graph = self.app.graph
         ui.metrics(graph.summary())
         with st.container(border=True):
@@ -419,106 +329,221 @@ class Dashboard:
                                             help="Ignore pairs seen in fewer baskets: "
                                                  "lift is unreliable for very rare pairs."))
             st.caption(f"**{ranking}**: {RANKINGS[ranking].description}")
-        recommend, strongest, central, related = st.tabs(
+        recommend, strongest, central, related, network = st.tabs(
             [":material/recommend: For an item", ":material/link: Strongest pairs",
-             ":material/hub: Most connected", ":material/account_tree: Related (BFS)"])
+             ":material/hub: Most connected", ":material/account_tree: Related (BFS)",
+             ":material/scatter_plot: Network"])
+        value = "baskets_together" if ranking == "count" else ranking
         with recommend:
-            self._recommend_for_item(ranking, k, min_count)
+            self._recommend_for_item(ranking, value, k, min_count)
         with strongest:
             frame = graph.to_frame(graph.strongest_pairs(k, ranking, min_count))
-            ui.table(frame.assign(pair=frame["item"] + " + " + frame["also_bought"]))
+            if frame.empty:
+                st.info("No pairs reach the minimum number of baskets.")
+            else:
+                pairs = frame.assign(also_bought=frame["item"] + " + " + frame["also_bought"])
+                show(charts.recommendation_bars(pairs, value, "each other"))
+                ui.table(frame)
         with central:
-            ui.table(graph.centrality(k))
+            top = pd.DataFrame(graph.centrality(k))
+            left, right = st.columns([3, 2])
+            with left:
+                show(charts.central_items_bars(top))
+            with right:
+                ui.table(top)
         with related:
             item = self._item_choice("Start item", "bfs_item")
             hops = st.slider("Maximum steps", 1, 5, 2)
             found = graph.related_within(item, hops, min_count)
-            st.caption(f"{len(found):,} items reachable within {hops} steps.")
+            st.caption(f"{len(found):,} items reachable within {hops} steps "
+                       f"(pairs seen together in at least {min_count} baskets).")
             ui.table([{"item": name, "steps": steps} for name, steps in found.items()],
                      height=400)
+        with network:
+            show(charts.network(graph))
 
-    def _recommend_for_item(self, ranking: str, k: int, min_count: int) -> None:
-        graph = self.app.graph
+    def _recommend_for_item(self, ranking: str, value: str, k: int, min_count: int) -> None:
         item = self._item_choice("Customers who bought", "rec_item")
-        results = graph.recommend(item, k, ranking, min_count)
+        results = self.app.graph.recommend(item, k, ranking, min_count)
         if not results:
             st.warning("No pairs reach the minimum number of baskets. Lower it above.")
             return
         st.success(RANKINGS[ranking].explain(results[0]), icon=":material/lightbulb:")
-        frame = graph.to_frame(results)
-        value = "baskets_together" if ranking == "count" else ranking
-        ui.bar_chart(frame, "also_bought", value, f"Also bought with '{item}' (by {ranking})")
-        ui.table(frame)
-
-    def sql_page(self) -> None:
-        name = st.selectbox("Example query", list(EXAMPLE_QUERIES))
-        left, right = st.columns([2, 3])
-        left.code(EXAMPLE_QUERIES[name].strip(), language="sql")
+        frame = self.app.graph.to_frame(results)
+        left, right = st.columns([3, 2])
+        with left:
+            show(charts.recommendation_bars(frame, value, item))
         with right:
-            ui.table([dict(row) for row in self.app.repository.run_read_only_query(
-                EXAMPLE_QUERIES[name])], height=350)
-        st.subheader("Write your own query")
-        sql = st.text_area("SQL (read-only: SQLite blocks any change)",
-                           "SELECT COUNT(*) AS baskets FROM baskets")
-        if st.button("Run query", icon=":material/play_arrow:"):
-            rows = self.app.repository.run_read_only_query(sql)
-            self.app.logger.log_action("sql_query", source="dashboard", rows=len(rows))
-            ui.table([dict(row) for row in rows])
+            st.dataframe(frame.drop(columns="item"), hide_index=True, column_config={
+                "also_bought": "Also bought",
+                "baskets_together": st.column_config.NumberColumn("Together", format="%d"),
+                "support": st.column_config.NumberColumn("Support", format="percent"),
+                "confidence": st.column_config.NumberColumn("Confidence", format="percent"),
+                "lift": st.column_config.NumberColumn("Lift", format="%.2f")})
 
-    def exports_page(self) -> None:
-        charts, report = st.columns(2)
-        with charts, st.container(border=True):
-            st.markdown("**:material/insert_chart: Charts**  \nSix PNG charts for reports.")
-            if st.button("Create PNG charts", type="primary"):
-                self._create_charts()
-        with report, st.container(border=True):
-            st.markdown("**:material/table_view: Excel report**  \nOne sheet per analysis.")
-            if st.button("Create Excel report"):
-                self._create_report()
-            if "report_path" in st.session_state:
-                path = Path(st.session_state["report_path"])
-                st.download_button("Download report", path.read_bytes(), file_name=path.name,
-                                   icon=":material/download:",
-                                   on_click=self._logged("download", file=path.name))
-        self._chart_gallery()
+    # ---------- manage baskets (CRUD) ----------
 
-    def _create_charts(self) -> None:
-        app = self.app
-        with st.spinner("Drawing charts..."):
-            paths = app.charts.create_all(app.analytics, app.graph, n=app.top_k)
-        st.session_state["chart_paths"] = [str(path) for path in paths]
-        app.logger.log_action("create_charts", source="dashboard")
+    def manage_page(self) -> None:
+        heading, action = st.columns([4, 1], vertical_alignment="bottom")
+        with heading:
+            ui.page_header("Manage baskets", self.pages["Manage baskets"].description)
+        if action.button("New basket", icon=":material/add_shopping_cart:", type="primary",
+                         width="stretch"):
+            self._new_basket_dialog()
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([1, 2, 2])
+            member = c1.number_input("Member number", min_value=0, step=1, key="m_member",
+                                     help="0 = all members")
+            item = c2.text_input("Contains item", placeholder="e.g. yogurt", key="m_item")
+            dates = c3.date_input("Date range", value=(), key="m_dates")
+        rows = self.app.repository.find_baskets(
+            member_id=int(member) or None, item=item.strip() or None,
+            date_from=dates[0] if len(dates) >= 1 else None,
+            date_to=dates[1] if len(dates) == 2 else None, limit=BASKET_LIST_LIMIT)
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            self._basket_list(rows)
+        with right:
+            basket_id = st.session_state.get("basket_id")
+            basket = self.app.repository.get_basket(basket_id) if basket_id else None
+            if basket is None:
+                st.info("Select a basket in the list to see and edit it.",
+                        icon=":material/touch_app:")
+            else:
+                self._basket_detail(basket)
 
-    def _create_report(self) -> None:
-        app = self.app
-        path = app.exporter.export_full_report(app.analytics, app.graph, app.top_k,
-                                               app.min_pair_count, app.last_cleaning)
-        st.session_state["report_path"] = str(path)
-        app.logger.log_action("export", source="dashboard", path=str(path))
+    def _basket_list(self, rows: list) -> None:
+        frame = pd.DataFrame([dict(r) for r in rows],
+                             columns=["basket_id", "member_id", "purchase_date", "items",
+                                      "units", "item_list"])
+        shown = (f"Newest {BASKET_LIST_LIMIT} baskets shown; search to narrow the list."
+                 if len(frame) == BASKET_LIST_LIMIT else f"{len(frame):,} baskets, newest first.")
+        st.caption(f"{shown} Click a row to open it.")
+        event = st.dataframe(
+            frame, hide_index=True, height=520, width="stretch", on_select="rerun",
+            selection_mode="single-row",
+            key="basket_table",
+            column_config={
+                "basket_id": st.column_config.NumberColumn("Basket", format="#%d", width="small"),
+                "member_id": st.column_config.NumberColumn("Member", format="%d", width="small"),
+                "purchase_date": st.column_config.DateColumn("Date", format="D MMM YYYY"),
+                "items": st.column_config.NumberColumn("Items", width="small"),
+                "units": st.column_config.NumberColumn("Units", width="small"),
+                "item_list": st.column_config.TextColumn("Products", width="large")})
+        selected = event.selection.rows
+        if selected:
+            st.session_state["basket_id"] = int(frame.iloc[selected[0]]["basket_id"])
 
-    @staticmethod
-    def _chart_gallery() -> None:
-        paths = st.session_state.get("chart_paths", [])
-        for row_start in range(0, len(paths), 2):
-            for column, path in zip(st.columns(2), paths[row_start:row_start + 2], strict=False):
-                column.image(path, width="stretch")
-        if paths:
-            st.caption(f"Saved in {Path(paths[0]).parent}")
+    def _basket_detail(self, basket: dict) -> None:
+        basket_id = basket["basket_id"]
+        with st.container(border=True):
+            st.markdown(f"#### :material/shopping_basket: Basket #{basket_id}")
+            day = pd.Timestamp(basket["purchase_date"]).strftime("%d %b %Y").lstrip("0")
+            st.caption(f"Member **{basket['member_id']}** · {day}")
+            items = basket["items"]
+            if not items:
+                st.info("This basket is empty. Add an item below.")
+            for line in items:
+                name, quantity = line["item_name"], line["quantity"]
+                c1, c2, c3 = st.columns([5, 3, 1], vertical_alignment="center")
+                c1.markdown(name)
+                c2.number_input("Quantity", min_value=1, step=1, value=quantity,
+                                key=f"qty_{basket_id}_{name}", label_visibility="collapsed",
+                                on_change=self._set_quantity, args=(basket_id, name))
+                c3.button("", icon=":material/delete:", key=f"del_{basket_id}_{name}",
+                          help=f"Remove {name}", type="tertiary",
+                          on_click=self._remove_item, args=(basket_id, name))
+            units = sum(line["quantity"] for line in items)
+            st.markdown(f"**{len(items)} items · {units} units**")
+        self._suggestions(basket_id, [line["item_name"] for line in items])
+        with st.form(f"add_{basket_id}", clear_on_submit=True, border=True):
+            st.markdown("**Add an item**")
+            c1, c2 = st.columns([3, 1])
+            name = c1.selectbox("Item", self.app.graph.items(), index=None,
+                                accept_new_options=True, placeholder="Search or type a new item",
+                                label_visibility="collapsed")
+            quantity = c2.number_input("Qty", min_value=1, value=1, step=1,
+                                       label_visibility="collapsed")
+            if st.form_submit_button("Add to basket", icon=":material/add:", width="stretch"):
+                self._add_item(basket_id, name, int(quantity))
+        if st.button("Delete basket", icon=":material/delete_forever:", width="stretch"):
+            self._delete_dialog(basket_id)
 
-    def load_page(self) -> None:
-        columns = self.app.config.required_columns
-        st.info(f"A CSV needs the columns **{', '.join(columns)}** (set in config.yaml). "
-                "Loading **replaces** all data in the database, including any edits.",
-                icon=":material/info:")
-        path = self.app.config.path("raw_data")
-        st.markdown(f"**Preview of {path.name}**")
-        ui.table(DataLoader(path, columns).load().head(8))
-        if st.button("Load this file", type="primary", icon=":material/upload:"):
-            with st.spinner("Loading, cleaning and storing..."):
-                result = self.app.load_dataset(path)
-            self._done("load_dataset", f"Loaded {result.report.baskets:,} baskets.")
-            self._show_flash()
-            self._cleaning_report(result.report)
+    def _suggestions(self, basket_id: int, names: list[str]) -> None:
+        # "often bought with this basket": best confidence partners of its items
+        graph, best = self.app.graph, {}  # item -> (confidence, from item)
+        for name in names:
+            if name not in graph.items():
+                continue
+            for a in graph.recommend(name, 5, "confidence", self._reliable_min_count()):
+                if a.other not in names and a.confidence > best.get(a.other, (0, ""))[0]:
+                    best[a.other] = (a.confidence, name)
+        top = sorted(best.items(), key=lambda kv: -kv[1][0])[:4]
+        if not top:
+            return
+        st.caption(":material/lightbulb: Often bought with this basket")
+        cells = [cell for _ in range(0, len(top), 2) for cell in st.columns(2)]
+        for column, (name, (confidence, source)) in zip(cells, top, strict=False):
+            column.button(f"+ {name}", key=f"sug_{basket_id}_{name}", width="stretch",
+                          help=f"{confidence:.0%} of baskets with {source} also had {name}",
+                          on_click=self._quick_add, args=(basket_id, name))
+
+    def _quick_add(self, basket_id: int, name: str) -> None:
+        self.app.repository.add_item(basket_id, name, 1)
+        self._done("add_item", f"Added {name} to basket #{basket_id}.",
+                   basket=basket_id, item=name, quantity=1)
+
+    def _set_quantity(self, basket_id: int, name: str) -> None:
+        quantity = st.session_state[f"qty_{basket_id}_{name}"]
+        try:
+            self.app.repository.update_quantity(basket_id, name, quantity)
+            self._done("update_quantity", f"{name}: quantity set to {quantity}.",
+                       basket=basket_id, item=name, quantity=quantity)
+        except BasketAppError as exc:
+            st.session_state["flash"] = str(exc)
+
+    def _remove_item(self, basket_id: int, name: str) -> None:
+        self.app.repository.remove_item(basket_id, name)
+        self._done("remove_item", f"Removed {name} from basket #{basket_id}.",
+                   basket=basket_id, item=name)
+
+    def _add_item(self, basket_id: int, name: str | None, quantity: int) -> None:
+        if not name:
+            st.warning("Choose or type an item first.")
+            return
+        self.app.repository.add_item(basket_id, name, quantity)
+        self._done("add_item", f"Added {quantity} × {name} to basket #{basket_id}.",
+                   basket=basket_id, item=name, quantity=quantity)
+        st.rerun()
+
+    @st.dialog("New basket", icon=":material/add_shopping_cart:")
+    def _new_basket_dialog(self) -> None:
+        member = st.number_input("Member number", min_value=1, step=1, value=1000)
+        day = st.date_input("Date", value=self.app.analytics.available_range()["last_date"])
+        first_item = st.selectbox("First item (optional)", self.app.graph.items(), index=None,
+                                  accept_new_options=True, placeholder="Search or type an item")
+        if st.button("Create basket", type="primary", width="stretch"):
+            basket_id = self.app.repository.add_basket(int(member), day)
+            if first_item:
+                self.app.repository.add_item(basket_id, first_item)
+            st.session_state["basket_id"] = basket_id
+            self._done("add_basket", f"Basket #{basket_id} ready for member {member}.",
+                       basket=basket_id, member=int(member))
+            st.rerun()
+
+    @st.dialog("Delete basket?", icon=":material/warning:")
+    def _delete_dialog(self, basket_id: int) -> None:
+        st.write(f"Basket **#{basket_id}** and all its items will be removed. "
+                 "This can't be undone.")
+        c1, c2 = st.columns(2)
+        if c1.button("Cancel", width="stretch"):
+            st.rerun()
+        if c2.button("Delete", type="primary", icon=":material/delete_forever:",
+                     width="stretch"):
+            self.app.repository.delete_basket(basket_id)
+            st.session_state.pop("basket_id", None)
+            self._done("delete_basket", f"Deleted basket #{basket_id}.", basket=basket_id)
+            st.rerun()
 
 
 def main() -> None:

@@ -24,43 +24,6 @@ _LINES_SELECT = """
 """
 
 
-# Example queries shown on the SQL page
-EXAMPLE_QUERIES: dict[str, str] = {
-    "Baskets and units per year (GROUP BY on a date part)": """
-        SELECT strftime('%Y', b.purchase_date) AS year,
-               COUNT(DISTINCT b.basket_id)     AS baskets,
-               SUM(bi.quantity)                AS units
-        FROM baskets AS b JOIN basket_items AS bi ON bi.basket_id = b.basket_id
-        GROUP BY year ORDER BY year""",
-    "Top 10 items by baskets (JOIN + GROUP BY + ORDER BY + LIMIT)": """
-        SELECT i.item_name, COUNT(*) AS baskets, SUM(bi.quantity) AS units
-        FROM basket_items AS bi JOIN items AS i ON i.item_id = bi.item_id
-        GROUP BY i.item_id ORDER BY baskets DESC LIMIT 10""",
-    "Members with more baskets than average (sub-query in HAVING)": """
-        SELECT member_id, COUNT(*) AS baskets
-        FROM baskets GROUP BY member_id
-        HAVING COUNT(*) > (SELECT AVG(n) FROM
-                           (SELECT COUNT(*) AS n FROM baskets GROUP BY member_id))
-        ORDER BY baskets DESC, member_id LIMIT 20""",
-    "Average basket size per month (nested aggregation)": """
-        SELECT strftime('%Y-%m', b.purchase_date) AS month,
-               ROUND(AVG(s.items), 2)             AS avg_items_per_basket
-        FROM baskets AS b
-        JOIN (SELECT basket_id, COUNT(*) AS items FROM basket_items GROUP BY basket_id) AS s
-             ON s.basket_id = b.basket_id
-        GROUP BY month ORDER BY month""",
-    "Busiest 10 days (date ranking)": """
-        SELECT purchase_date, COUNT(*) AS baskets
-        FROM baskets GROUP BY purchase_date ORDER BY baskets DESC, purchase_date LIMIT 10""",
-    "Items bought by only one member (rare items)": """
-        SELECT i.item_name, COUNT(DISTINCT b.member_id) AS members
-        FROM basket_items AS bi
-        JOIN items AS i   ON i.item_id = bi.item_id
-        JOIN baskets AS b ON b.basket_id = bi.basket_id
-        GROUP BY i.item_id HAVING members = 1 ORDER BY i.item_name""",
-}
-
-
 class BasketRepository:
     # CRUD, search and summary queries. Values always go in as ? parameters.
 
@@ -190,24 +153,19 @@ class BasketRepository:
                               "WHERE bi.basket_id = ? ORDER BY i.item_name", (basket_id,))
         return {**dict(header[0]), "items": [dict(row) for row in items]}
 
-    def get_member_baskets(self, member_id: int) -> list[sqlite3.Row]:
-        return self.db.query(
-            "SELECT b.basket_id, b.purchase_date, COUNT(bi.item_id) AS distinct_items, "
-            "       COALESCE(SUM(bi.quantity), 0) AS total_quantity "
-            "FROM baskets AS b LEFT JOIN basket_items AS bi ON bi.basket_id = b.basket_id "
-            "WHERE b.member_id = ? GROUP BY b.basket_id ORDER BY b.purchase_date DESC",
-            (member_id,))
-
-    def search(self, member_id: int | None = None, item: str | None = None,
-               date_from: str | date | None = None, date_to: str | date | None = None,
-               limit: int | None = None) -> list[sqlite3.Row]:
+    def find_baskets(self, member_id: int | None = None, item: str | None = None,
+                     date_from: str | date | None = None, date_to: str | date | None = None,
+                     limit: int | None = None) -> list[sqlite3.Row]:
+        # one row per basket, newest first; empty baskets included
         conditions: list[str] = []
         params: list[Any] = []
         if member_id is not None:
             conditions.append("b.member_id = ?")
             params.append(self._positive_int(member_id, "Member number"))
         if item:
-            conditions.append("i.item_name LIKE ?")
+            conditions.append("b.basket_id IN (SELECT x.basket_id FROM basket_items AS x "
+                              "JOIN items AS xi ON xi.item_id = x.item_id "
+                              "WHERE xi.item_name LIKE ?)")
             params.append(f"%{self._clean_name(item)}%")
         if date_from is not None:
             conditions.append("b.purchase_date >= ?")
@@ -218,10 +176,15 @@ class BasketRepository:
         if date_from is not None and date_to is not None and params[-2] > params[-1]:
             raise DataValidationError("Start date is after end date.")
 
-        sql = _LINES_SELECT
+        sql = ("SELECT b.basket_id, b.member_id, b.purchase_date, "
+               "COUNT(bi.item_id) AS items, COALESCE(SUM(bi.quantity), 0) AS units, "
+               "COALESCE(GROUP_CONCAT(i.item_name, ', '), '') AS item_list "
+               "FROM baskets AS b "
+               "LEFT JOIN basket_items AS bi ON bi.basket_id = b.basket_id "
+               "LEFT JOIN items AS i ON i.item_id = bi.item_id")
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
-        sql += " ORDER BY b.purchase_date, b.member_id, i.item_name"
+        sql += " GROUP BY b.basket_id ORDER BY b.purchase_date DESC, b.basket_id DESC"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(self._positive_int(limit, "Limit"))
@@ -275,7 +238,6 @@ class BasketRepository:
             return "", ()
         return " LIMIT ?", (self._positive_int(limit, "Limit"),)
 
-
     def item_pairs(self, limit: int | None = None, min_count: int = 1) -> list[sqlite3.Row]:
         # Item pairs in the same basket (self-join), most common first.
         limit_sql, limit_params = self._limit_clause(limit)
@@ -288,16 +250,3 @@ class BasketRepository:
             "GROUP BY a.item_id, b.item_id HAVING COUNT(*) >= ? "
             f"ORDER BY baskets DESC, item_a, item_b{limit_sql}",
             (self._positive_int(min_count, "Minimum count"), *limit_params))
-
-    def run_read_only_query(self, sql: str) -> list[sqlite3.Row]:
-        # User SQL, read-only.
-        if not sql or not sql.strip():
-            raise DataValidationError("Query is empty.")
-        con = self.db.connection
-        con.execute("PRAGMA query_only = ON")
-        try:
-            return con.execute(sql).fetchall()
-        except sqlite3.Error as exc:
-            raise DatabaseError(f"Query rejected: {exc}") from exc
-        finally:
-            con.execute("PRAGMA query_only = OFF")

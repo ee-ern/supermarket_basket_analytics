@@ -133,19 +133,6 @@ def test_common_pairs(analytics) -> None:
         ["rolls/buns", "whole milk", 2]
 
 
-def test_also_bought(analytics) -> None:
-    table = analytics.also_bought("Whole Milk", 2)
-    assert table.loc[0, "item_name"] == "rolls/buns"
-    assert table.loc[0, "baskets_together"] == 2
-    assert table.loc[0, "confidence"] == 0.4                 # 2 of whole milk's 5 baskets
-    assert "whole milk" not in table["item_name"].tolist()
-
-
-def test_also_bought_unknown_item(analytics) -> None:
-    with pytest.raises(DataValidationError, match="No baskets contain"):
-        analytics.also_bought("caviar")
-
-
 @pytest.mark.parametrize("criteria, expected_lines", [
     (BasketFilter(), 13),
     (BasketFilter(member_id=1001), 4),
@@ -163,10 +150,28 @@ def test_filter(analytics, criteria, expected_lines) -> None:
     assert len(analytics.filter(criteria)) == expected_lines
 
 
-def test_filter_summary(analytics) -> None:
-    # 5 milk baskets but only 4 members: 1001 has two of them.
-    assert analytics.filter_summary(BasketFilter(item="milk")) == {
-        "basket_lines": 6, "baskets": 5, "members": 4, "items": 2, "total_quantity": 7}
+def test_subset_keeps_whole_baskets(analytics) -> None:
+    # 5 baskets contain milk; their other items stay so sizes and pairs still work
+    view = analytics.subset(BasketFilter(item="milk"))
+    assert view.overview()["baskets"] == 5
+    assert view.overview()["members"] == 4
+    assert view.overview()["basket_lines"] == 11
+    assert view.basket_size_stats()["max"] == 3
+
+
+def test_subset_pairs_match_sql(analytics) -> None:
+    # the pandas join for a selection gives the same pairs as the SQL self-join
+    def pairs(table):
+        return {(frozenset((r.item_a, r.item_b)), r.baskets) for r in table.itertuples()}
+    everything = analytics.subset(BasketFilter())
+    assert pairs(everything.common_pairs(min_count=1)) == pairs(analytics.common_pairs(min_count=1))
+
+
+def test_subset_is_not_reloaded(analytics) -> None:
+    view = analytics.subset(BasketFilter(member_id=1001))
+    analytics.repository.add_item(int(view.lines["basket_id"].iloc[0]), "soda")
+    assert view.overview()["baskets"] == 2
+    assert analytics.overview()["basket_lines"] == 14
 
 
 @pytest.mark.parametrize("criteria", [

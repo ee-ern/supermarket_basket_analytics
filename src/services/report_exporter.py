@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
+import io
 import re
-from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -14,7 +13,6 @@ from src.core.exceptions import DataValidationError
 
 if TYPE_CHECKING:
     from src.algorithms.cooccurrence_graph import ItemCooccurrenceGraph
-    from src.data.data_cleaner import CleaningReport
     from src.services.basket_analytics import BasketAnalytics
 
 logger = ActivityLogger.get_logger("ReportExporter")
@@ -22,27 +20,14 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 class ReportExporter:
-    def __init__(self, exports_dir: str | Path) -> None:
-        self.exports_dir = Path(exports_dir)
-        self.exports_dir.mkdir(parents=True, exist_ok=True)
-
-    def _path(self, name: str, suffix: str) -> Path:
-        safe = _UNSAFE.sub("_", name).strip("_") or "export"
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        path = self.exports_dir / f"{safe}_{stamp}{suffix}"
-        counter = 2
-        while path.exists():                      # two exports in the same second
-            path = self.exports_dir / f"{safe}_{stamp}_{counter}{suffix}"
-            counter += 1
-        return path
-
-    def export_excel(self, sheets: dict[str, pd.DataFrame], name: str) -> Path:
-        # One sheet per table.
+    @staticmethod
+    def to_excel(sheets: dict[str, pd.DataFrame]) -> bytes:
+        # one sheet per table, empty tables skipped
         sheets = {title: table for title, table in sheets.items() if not table.empty}
         if not sheets:
             raise DataValidationError("Nothing to export: every table is empty.")
-        path = self._path(name, ".xlsx")
-        with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        buffer = io.BytesIO()
+        with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
             for title, table in sheets.items():
                 sheet = _UNSAFE.sub(" ", title)[:31] or "Sheet"   # Excel's limit is 31
                 table.to_excel(writer, sheet_name=sheet, index=False)
@@ -52,8 +37,8 @@ class ReportExporter:
                     worksheet.column_dimensions[worksheet.cell(1, i).column_letter].width = \
                         min(width + 2, 60)
                 worksheet.freeze_panes = "A2"
-        logger.info("Exported Excel report with %s sheets to %s", len(sheets), path)
-        return path
+        logger.info("Built Excel report with %s sheets", len(sheets))
+        return buffer.getvalue()
 
     @staticmethod
     def _key_values(values: dict[str, Any]) -> pd.DataFrame:
@@ -62,7 +47,8 @@ class ReportExporter:
 
     def full_report_sheets(self, analytics: BasketAnalytics, graph: ItemCooccurrenceGraph,
                            n: int, min_pair_count: int = 1,
-                           cleaning: CleaningReport | None = None) -> dict[str, pd.DataFrame]:
+                           cleaning: dict[str, pd.DataFrame] | None = None,
+                           ) -> dict[str, pd.DataFrame]:
         sheets: dict[str, pd.DataFrame] = {
             "Overview": self._key_values({**analytics.overview(), **graph.summary()}),
             "Top items": analytics.top_items(n),
@@ -76,14 +62,4 @@ class ReportExporter:
             "Pairs by lift": graph.to_frame(graph.strongest_pairs(n, "lift", min_pair_count)),
             "Central items": pd.DataFrame(graph.centrality(n)),
         }
-        if cleaning is not None:
-            sheets = {"Cleaning": pd.DataFrame(cleaning.summary_rows(), columns=["step", "value"]),
-                      "Name fixes": cleaning.name_mapping_frame(), **sheets}
-        return sheets
-
-    def export_full_report(self, analytics: BasketAnalytics, graph: ItemCooccurrenceGraph,
-                           n: int, min_pair_count: int = 1,
-                           cleaning: CleaningReport | None = None) -> Path:
-        return self.export_excel(
-            self.full_report_sheets(analytics, graph, n, min_pair_count, cleaning),
-            "basket_analytics_report")
+        return {**(cleaning or {}), **sheets}

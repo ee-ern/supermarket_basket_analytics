@@ -7,7 +7,7 @@ import pytest
 from src.app import BasketApp
 from src.core.config_manager import ConfigManager
 from src.db.database_manager import DEFAULT_SCHEMA_DIR
-from src.main import main
+from src.main import main, prepare_database
 from src.ui import DASHBOARD_PATH
 
 
@@ -30,8 +30,19 @@ def app(app_config):
 
 def test_app_loads_any_csv_with_configured_columns(app, sample_expected) -> None:
     assert app.repository.summary_counts()["baskets"] == sample_expected["baskets"]
-    assert app.last_cleaning.raw_rows == sample_expected["raw_rows"]
     assert app.config.path("processed_data").is_file()
+    cleaning = app.cleaning_tables()
+    assert cleaning["Cleaning"].loc[0, "value"] == str(sample_expected["raw_rows"])
+    assert "Whole Milk" in set(cleaning["Name fixes"].iloc[:, 0])
+
+
+def test_selection_follows_filters(app) -> None:
+    from src.services import BasketFilter
+
+    analytics, graph = app.selection(BasketFilter(member_id=1001))
+    assert analytics.overview()["baskets"] == 2 and graph.basket_count == 2
+    assert app.selection(BasketFilter())[0] is app.analytics       # no filter: cached one
+    assert app.report(BasketFilter(member_id=1001))[:2] == b"PK"   # xlsx is a zip file
 
 
 def test_graph_rebuilds_only_after_changes(app) -> None:
@@ -73,10 +84,12 @@ def test_edits_are_saved_to_disk_and_change_every_analysis(app_config) -> None:
 
 
 def test_main_starts_the_dashboard(monkeypatch) -> None:
-    calls = []
+    calls, loads = [], []
+    monkeypatch.setattr("src.main.prepare_database", loads.append)
     monkeypatch.setattr("src.main.subprocess.call",
                         lambda command, cwd: calls.append((command, cwd)) or 0)
-    assert main(["--server.port", "8502"]) == 0
+    assert main(["--server.port", "8502", "--reload"]) == 0
+    assert loads == [True]                                    # --reload goes to the loader
     command, cwd = calls[0]
     assert command[1:5] == ["-m", "streamlit", "run", str(DASHBOARD_PATH)]
     assert command[5:] == ["--server.port", "8502"]          # extra options passed on
@@ -87,6 +100,16 @@ def test_main_starts_the_dashboard(monkeypatch) -> None:
 def test_main_ctrl_c_stops_cleanly(monkeypatch, capsys) -> None:
     def interrupted(command, cwd):
         raise KeyboardInterrupt
+    monkeypatch.setattr("src.main.prepare_database", lambda reload: None)
     monkeypatch.setattr("src.main.subprocess.call", interrupted)
     assert main([]) == 0
     assert "Dashboard stopped" in capsys.readouterr().out
+
+
+def test_prepare_database_loads_only_when_needed(app_config, capsys) -> None:
+    prepare_database(app=BasketApp(app_config))                     # empty -> loads
+    assert "Raw rows" in capsys.readouterr().out
+    prepare_database(app=BasketApp(app_config))                     # has data -> skips
+    assert capsys.readouterr().out == ""
+    prepare_database(reload=True, app=BasketApp(app_config))        # forced reload
+    assert "Final rows" in capsys.readouterr().out

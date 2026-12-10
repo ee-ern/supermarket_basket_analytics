@@ -1,12 +1,12 @@
 
 [theme]
 base = "light"
-primaryColor = "#257de0"              # same blue as the charts
+primaryColor = "#8E80D8"              # lavender, matches the charts
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f4f6fa"  # sidebar and input backgrounds
-textColor = "#191919"
+secondaryBackgroundColor = "#F6F4FB"  # sidebar and input backgrounds
+textColor = "#3D3A4B"
 font = "sans serif"
-baseRadius = "medium"
+baseRadius = "large"
 
 [server]
 showEmailPrompt = false               # skip the first-run email prompt

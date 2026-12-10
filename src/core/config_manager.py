@@ -24,8 +24,7 @@ WHOLE_NUMBER_SETTINGS: dict[tuple[str, str], int] = {
 }
 
 REQUIRED_KEYS: dict[str, set[str]] = {
-    "paths": {"raw_data", "processed_data", "database", "schema_dir", "charts_dir",
-              "exports_dir", "log_file"},
+    "paths": {"raw_data", "processed_data", "database", "schema_dir", "log_file"},
     "dataset": {"columns"},
     "cleaning": {"date_format", "duplicate_policy"},
     "analytics": {"top_k", "min_cooccurrence_count"},
@@ -108,9 +107,7 @@ class ConfigManager:
         return path if path.is_absolute() else self.project_root / path
 
     def ensure_output_dirs(self) -> None:
-        # Create output folders if missing.
-        for key in ("charts_dir", "exports_dir"):
-            self.path(key).mkdir(parents=True, exist_ok=True)
+        # Create the folders for the log, database and cleaned CSV.
         for key in ("log_file", "database", "processed_data"):
             self.path(key).parent.mkdir(parents=True, exist_ok=True)
 

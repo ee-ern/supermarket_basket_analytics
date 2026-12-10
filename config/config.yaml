@@ -5,8 +5,6 @@ paths:
   processed_data: "data/processed/cleaned_basket_data.csv"
   database: "data/processed/supermarket_baskets.db"
   schema_dir: "src/db/schema"      # *.sql files run in name order
-  charts_dir: "outputs/charts"
-  exports_dir: "outputs/exports"
   log_file: "outputs/logs/activity.log"
 
 dataset:

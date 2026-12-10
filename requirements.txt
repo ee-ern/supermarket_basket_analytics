@@ -1,8 +1,8 @@
 pandas
-matplotlib
 networkx
 PyYAML
 openpyxl
-streamlit
+altair>=5.5
+streamlit>=1.68
 pytest
 pytest-cov

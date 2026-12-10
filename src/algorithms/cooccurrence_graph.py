@@ -101,9 +101,6 @@ class ItemCooccurrenceGraph:
             raise DataValidationError(f"'{name}' is not in the data.{hint}")
         return name
 
-    def baskets_with(self, item: str) -> int:
-        return self._item_baskets[self._key(item)]
-
     def neighbours(self, item: str) -> dict[str, int]:
         # Items bought with `item` and how many baskets they shared.
         return dict(self._adjacency[self._key(item)])

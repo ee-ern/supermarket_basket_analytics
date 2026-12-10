@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 from datetime import date
@@ -16,6 +17,9 @@ from src.data.data_cleaner import DataCleaner
 from src.db.basket_repository import BasketRepository
 
 logger = ActivityLogger.get_logger("BasketAnalytics")
+
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,7 @@ class BasketAnalytics:
         self.min_pair_count = min_pair_count
         self._lines = pd.DataFrame()
         self._loaded_at_change: int | None = None
+        self._fixed = False             # True for a filtered selection
         self.refresh()
 
     @classmethod
@@ -116,7 +121,7 @@ class BasketAnalytics:
 
     @property
     def lines(self) -> pd.DataFrame:
-        if self._loaded_at_change != self._change_counter():
+        if not self._fixed and self._loaded_at_change != self._change_counter():
             self.refresh()
         return self._lines
 
@@ -179,6 +184,14 @@ class BasketAnalytics:
         return self._head(self.item_frequencies()
                           .sort_values(["baskets", "item_name"], ascending=[True, True]), n)
 
+    def item_concentration(self) -> pd.DataFrame:
+        # cumulative share of all purchases (basket lines), best seller first
+        table = self.top_items(len(self.item_frequencies()) or None)
+        table.insert(0, "rank", range(1, len(table) + 1))
+        lines = max(int(table["baskets"].sum()), 1)
+        table["cumulative_share_pct"] = (100 * table["baskets"].cumsum() / lines).round(2)
+        return table[["rank", "item_name", "baskets", "cumulative_share_pct"]]
+
     def purchases_per_member(self) -> pd.DataFrame:
         return (self.lines.groupby("member_id")
                 .agg(baskets=("basket_id", "nunique"),
@@ -206,16 +219,45 @@ class BasketAnalytics:
                 .reset_index())
 
     def daily_activity(self) -> pd.DataFrame:
-        return (self.lines.groupby(self.lines["purchase_date"].dt.date)
-                .agg(baskets=("basket_id", "nunique"))
-                .rename_axis("date").reset_index())
+        table = (self.lines.groupby(self.lines["purchase_date"].dt.date)
+                 .agg(baskets=("basket_id", "nunique"))
+                 .rename_axis("date").reset_index())
+        table["rolling_7_day"] = table["baskets"].rolling(7, min_periods=1).mean().round(1)
+        return table
 
     def weekday_activity(self) -> pd.DataFrame:
         baskets = self.lines.drop_duplicates("basket_id")
-        order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         counts = baskets["purchase_date"].dt.day_name().value_counts()
-        return pd.DataFrame({"weekday": order,
-                             "baskets": [int(counts.get(day, 0)) for day in order]})
+        return pd.DataFrame({"weekday": WEEKDAYS,
+                             "baskets": [int(counts.get(day, 0)) for day in WEEKDAYS]})
+
+    def activity_heatmap(self) -> pd.DataFrame:
+        # baskets per weekday in each calendar month (all years added together)
+        dates = self.lines.drop_duplicates("basket_id")["purchase_date"]
+        counts = pd.crosstab(dates.dt.dayofweek, dates.dt.month)
+        counts = (counts.reindex(index=range(7), columns=range(1, 13), fill_value=0)
+                  .rename_axis(index="weekday_number", columns="month_number"))
+        table = counts.stack().rename("baskets").reset_index()
+        table["weekday"] = table["weekday_number"].map(dict(enumerate(WEEKDAYS)))
+        table["month"] = table["month_number"].map(dict(enumerate(MONTHS, start=1)))
+        return table[["weekday", "month", "baskets", "weekday_number", "month_number"]]
+
+    def member_frequency(self) -> pd.DataFrame:
+        # how many members shopped once, twice, three times ...
+        baskets = self.purchases_per_member()["baskets"]
+        table = (baskets.value_counts().sort_index()
+                 .rename_axis("baskets_per_member").reset_index(name="members"))
+        table["share_pct"] = (100 * table["members"] / max(len(baskets), 1)).round(2)
+        return table
+
+    def pair_matrix(self, n: int = 10) -> pd.DataFrame:
+        # baskets containing both items, for every pair of the n most bought items
+        items = self.top_items(n)["item_name"].tolist()
+        lines = self.lines[self.lines["item_name"].isin(items)]
+        grid = pd.crosstab(lines["basket_id"], lines["item_name"]).clip(upper=1)
+        both = (grid.T @ grid).rename_axis(index="item_a", columns="item_b")
+        table = both.stack().rename("baskets").reset_index()
+        return table[table["item_a"] != table["item_b"]].reset_index(drop=True)
 
     def basket_size_distribution(self) -> pd.DataFrame:
         sizes = self._basket_sizes()
@@ -231,24 +273,25 @@ class BasketAnalytics:
                 "max": int(sizes.max())}
 
     def common_pairs(self, n: int | None = None, min_count: int | None = None) -> pd.DataFrame:
-        # Done in SQL by the repository.
-        rows = self.repository.item_pairs(
-            min_count=self.min_pair_count if min_count is None else min_count)
-        table = pd.DataFrame([dict(row) for row in rows], columns=["item_a", "item_b", "baskets"])
+        # SQL self-join on the whole database; the same join in pandas for a selection
+        min_count = self.min_pair_count if min_count is None else min_count
+        if self._fixed:
+            table = self._pairs_in_lines(min_count)
+        else:
+            rows = self.repository.item_pairs(min_count=min_count)
+            table = pd.DataFrame([dict(row) for row in rows],
+                                 columns=["item_a", "item_b", "baskets"])
         return self._head(table, n)
 
-    def also_bought(self, item: str, n: int | None = None) -> pd.DataFrame:
-        name = DataCleaner.standardise_item_name(item)
-        baskets_with_item = self.lines.loc[self.lines["item_name"] == name, "basket_id"].unique()
-        if len(baskets_with_item) == 0:
-            raise DataValidationError(f"No baskets contain '{name}'.")
-        together = self.lines[self.lines["basket_id"].isin(baskets_with_item)
-                              & (self.lines["item_name"] != name)]
-        table = (together.groupby("item_name")["basket_id"].nunique()
-                 .rename("baskets_together").reset_index())
-        table["confidence"] = (table["baskets_together"] / len(baskets_with_item)).round(4)
-        return self._head(table.sort_values(["baskets_together", "item_name"],
-                                            ascending=[False, True]), n)
+    def _pairs_in_lines(self, min_count: int) -> pd.DataFrame:
+        items = self.lines[["basket_id", "item_name"]].drop_duplicates()
+        pairs = items.merge(items, on="basket_id", suffixes=("_a", "_b"))
+        pairs = pairs[pairs["item_name_a"] < pairs["item_name_b"]]
+        table = (pairs.groupby(["item_name_a", "item_name_b"]).size()
+                 .reset_index(name="baskets")
+                 .rename(columns={"item_name_a": "item_a", "item_name_b": "item_b"}))
+        return (table[table["baskets"] >= min_count]
+                .sort_values(["baskets", "item_a", "item_b"], ascending=[False, True, True]))
 
     def filter(self, criteria: BasketFilter) -> pd.DataFrame:
         criteria.validate()
@@ -261,9 +304,11 @@ class BasketAnalytics:
         logger.info("Filter (%s) -> %s lines", criteria.describe(), len(result))
         return result
 
-    def filter_summary(self, criteria: BasketFilter) -> dict[str, int]:
-        data = self.filter(criteria)
-        return {"basket_lines": len(data), "baskets": data["basket_id"].nunique(),
-                "members": data["member_id"].nunique(),
-                "items": data["item_name"].nunique(),
-                "total_quantity": int(data["quantity"].sum())}
+    def subset(self, criteria: BasketFilter) -> BasketAnalytics:
+        # Same analyses on the matching baskets. Whole baskets are kept so that
+        # basket sizes and pairs still make sense when filtering by item.
+        matched = self.filter(criteria)["basket_id"].unique()
+        view = copy.copy(self)
+        view._lines = self.lines[self.lines["basket_id"].isin(matched)].reset_index(drop=True)
+        view._fixed = True
+        return view

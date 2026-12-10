@@ -9,7 +9,7 @@ from src.core.config_manager import ConfigManager
 from src.core.exceptions import DatabaseError, DataValidationError
 from src.data.data_cleaner import DataCleaner
 from src.data.data_loader import DataLoader
-from src.db.basket_repository import EXAMPLE_QUERIES, BasketRepository
+from src.db.basket_repository import BasketRepository
 from src.db.database_manager import DatabaseManager
 from tests.helpers import REQUIRED, make_cleaner
 
@@ -116,39 +116,43 @@ def test_get_missing_basket_returns_none(repo) -> None:
     assert repo.get_basket(9999) is None
 
 
-def test_get_member_baskets(repo) -> None:
-    rows = repo.get_member_baskets(1001)
+def test_find_baskets_by_member_newest_first(repo) -> None:
+    rows = repo.find_baskets(member_id=1001)
     assert [row["purchase_date"] for row in rows] == ["2015-02-15", "2015-01-01"]
-    assert rows[1]["total_quantity"] == 3          # whole milk x2 + rolls/buns
+    assert (rows[1]["items"], rows[1]["units"]) == (2, 3)    # whole milk x2 + rolls/buns
 
 
-def test_search_by_member(repo) -> None:
-    assert {row["member_id"] for row in repo.search(member_id=1002)} == {1002}
+def test_find_baskets_by_partial_item_keeps_whole_basket(repo) -> None:
+    rows = repo.find_baskets(item="UHT")
+    assert len(rows) == 1 and rows[0]["item_list"].count(",") == 1   # uht-milk + whole milk
 
 
-def test_search_by_partial_item_name(repo) -> None:
-    names = {row["item_name"] for row in repo.search(item="MILK")}
-    assert names == {"whole milk", "uht-milk"}
+def test_find_baskets_by_date_range(repo) -> None:
+    rows = repo.find_baskets(date_from="2015-03-01", date_to="2015-04-30")
+    assert {row["basket_id"] for row in rows} and all(
+        "2015-03-01" <= row["purchase_date"] <= "2015-04-30" for row in rows)
+    assert len(rows) == 3
 
 
-def test_search_by_date_range(repo) -> None:
-    rows = repo.search(date_from="2015-03-01", date_to="2015-04-30")
-    assert rows and all("2015-03-01" <= row["purchase_date"] <= "2015-04-30" for row in rows)
+def test_find_baskets_filters_combine_and_limit(repo) -> None:
+    assert len(repo.find_baskets(member_id=1001, item="milk", date_to="2015-01-31")) == 1
+    assert len(repo.find_baskets(limit=2)) == 2
 
 
-def test_search_filters_combine(repo) -> None:
-    rows = repo.search(member_id=1001, item="milk", date_to="2015-01-31")
-    assert [(r["item_name"], r["quantity"]) for r in rows] == [("whole milk", 2)]
+def test_find_baskets_includes_empty_basket(repo) -> None:
+    basket_id = repo.add_basket(2000, "2015-06-01")
+    row = repo.find_baskets(member_id=2000)[0]
+    assert (row["basket_id"], row["items"], row["units"], row["item_list"]) == (basket_id, 0, 0, "")
 
 
-def test_search_rejects_reversed_date_range(repo) -> None:
+def test_find_baskets_rejects_reversed_date_range(repo) -> None:
     with pytest.raises(DataValidationError, match="after end date"):
-        repo.search(date_from="2015-12-31", date_to="2015-01-01")
+        repo.find_baskets(date_from="2015-12-31", date_to="2015-01-01")
 
 
-def test_search_treats_input_as_data_not_sql(repo) -> None:
-    assert repo.search(item="x' OR '1'='1") == []           # injection attempt finds nothing
-    assert repo.summary_counts()["baskets"] == 6            # and changes nothing
+def test_find_baskets_treats_input_as_data_not_sql(repo) -> None:
+    assert repo.find_baskets(item="x' OR '1'='1") == []      # injection attempt finds nothing
+    assert repo.summary_counts()["baskets"] == 6             # and changes nothing
 
 
 def test_lines_frame_has_every_line(repo, sample_expected) -> None:
@@ -202,32 +206,6 @@ def test_item_pairs_match_pandas(repo) -> None:
     got = {tuple(sorted((r["item_a"], r["item_b"]))): r["baskets"]
            for r in repo.item_pairs(limit=100)}
     assert got == expected
-
-
-@pytest.mark.parametrize("name", list(EXAMPLE_QUERIES))
-def test_every_example_query_runs(repo, name) -> None:
-    assert repo.run_read_only_query(EXAMPLE_QUERIES[name])      # returns rows
-
-
-def test_example_query_results(repo) -> None:
-    by_year = repo.run_read_only_query(EXAMPLE_QUERIES[next(iter(EXAMPLE_QUERIES))])
-    assert [tuple(r) for r in by_year] == [("2015", 6, 15)]     # 6 baskets, 15 units
-    top = repo.run_read_only_query(list(EXAMPLE_QUERIES.values())[1])[0]
-    assert (top["item_name"], top["baskets"]) == ("whole milk", 5)
-
-
-def test_read_only_query_runs_select(repo) -> None:
-    rows = repo.run_read_only_query("SELECT COUNT(*) AS n FROM members")
-    assert rows[0]["n"] == 5
-
-
-@pytest.mark.parametrize("sql", ["DELETE FROM members", "DROP TABLE items",
-                                 "UPDATE basket_items SET quantity = 99"])
-def test_read_only_query_blocks_writes(repo, sql) -> None:
-    with pytest.raises(DatabaseError, match="rejected"):
-        repo.run_read_only_query(sql)
-    assert repo.summary_counts()["members"] == 5
-    repo.add_basket(3000, "2015-07-01")                     # writes work again afterwards
 
 
 def test_real_dataset_loads_completely() -> None:

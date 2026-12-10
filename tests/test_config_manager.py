@@ -65,6 +65,4 @@ def test_config_error_is_an_app_error() -> None:
 
 def test_ensure_output_dirs_creates_folders(tmp_config) -> None:
     tmp_config.ensure_output_dirs()
-    assert tmp_config.path("charts_dir").is_dir()
-    assert tmp_config.path("exports_dir").is_dir()
     assert tmp_config.path("log_file").parent.is_dir()
