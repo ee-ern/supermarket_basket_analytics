@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import matplotlib
 
@@ -15,6 +16,11 @@ import pandas as pd  # noqa: E402
 from src.algorithms.cooccurrence_graph import ItemCooccurrenceGraph  # noqa: E402
 from src.core.activity_logger import ActivityLogger  # noqa: E402
 from src.core.exceptions import DataValidationError  # noqa: E402
+
+if TYPE_CHECKING:
+    from matplotlib.container import BarContainer
+
+    from src.services.basket_analytics import BasketAnalytics
 
 logger = ActivityLogger.get_logger("VisualisationService")
 
@@ -62,7 +68,7 @@ class VisualisationService:
         return path
 
     @staticmethod
-    def _label_bars(ax: plt.Axes, bars, horizontal: bool) -> None:
+    def _label_bars(ax: plt.Axes, bars: BarContainer, horizontal: bool) -> None:
         for bar in bars:
             value = bar.get_width() if horizontal else bar.get_height()
             if horizontal:
@@ -189,7 +195,7 @@ class VisualisationService:
                           "Circle size = baskets with the item. Line width = baskets "
                           "containing both items.")
 
-    def create_all(self, analytics, graph: ItemCooccurrenceGraph,
+    def create_all(self, analytics: BasketAnalytics, graph: ItemCooccurrenceGraph,
                    n: int = 10) -> list[Path]:
         overview = analytics.overview()
         if overview["baskets"] == 0:

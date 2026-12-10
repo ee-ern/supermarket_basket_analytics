@@ -20,7 +20,7 @@ from src.algorithms import RANKINGS  # noqa: E402
 from src.app import BasketApp  # noqa: E402
 from src.core import BasketAppError, ConfigManager  # noqa: E402
 from src.core.config_manager import DEFAULT_CONFIG_PATH  # noqa: E402
-from src.data import DataLoader  # noqa: E402
+from src.data import CleaningReport, DataLoader  # noqa: E402
 from src.db import EXAMPLE_QUERIES  # noqa: E402
 from src.services import BasketFilter  # noqa: E402
 from src.ui import web_components as ui  # noqa: E402
@@ -167,7 +167,7 @@ class Dashboard:
                 self._cleaning_report(self.app.last_cleaning)
 
     @staticmethod
-    def _cleaning_report(report) -> None:
+    def _cleaning_report(report: CleaningReport) -> None:
         left, right = st.columns([3, 2])
         with left:
             ui.table(pd.DataFrame(report.summary_rows(), columns=["step", "value"]))
