@@ -1,4 +1,4 @@
-# Streamlit dashboard.
+# Path to the dashboard, used by main.py to start Streamlit.
 
 from pathlib import Path
 
