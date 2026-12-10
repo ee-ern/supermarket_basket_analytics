@@ -81,7 +81,7 @@ class ReportExporter:
         }
         if cleaning is not None:
             sheets = {"Cleaning": pd.DataFrame(cleaning.summary_rows(), columns=["step", "value"]),
-                      **sheets}
+                      "Name fixes": cleaning.name_mapping_frame(), **sheets}
         return sheets
 
     def export_full_report(self, analytics: BasketAnalytics, graph: ItemCooccurrenceGraph,

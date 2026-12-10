@@ -40,7 +40,7 @@ def test_graph_rebuilds_only_after_changes(app) -> None:
     basket_id = app.repository.add_basket(2000, "2015-06-01")
     app.repository.add_item(basket_id, "soda")
     assert app.graph is not first                   # data changed -> rebuilt
-    assert app.graph.baskets_with("soda") == 2
+    assert app.graph.basket_count == 7
 
 
 def test_edits_are_saved_to_disk_and_change_every_analysis(app_config) -> None:

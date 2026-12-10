@@ -55,7 +55,7 @@ def test_neighbours_and_lookup_cleans_names(graph) -> None:
 
 def test_quantity_does_not_inflate_weights(graph) -> None:
     # Basket B1 holds whole milk x2, but the pair is still counted once for it.
-    assert graph.baskets_with("whole milk") == 5
+    assert graph.weight("whole milk", "rolls/buns") == 2
 
 
 def test_edge_weights_match_sql_self_join(repo, graph) -> None:

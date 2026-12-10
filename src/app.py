@@ -36,8 +36,6 @@ class BasketApp:
         result = DataCleaner.from_config(self.config).clean(raw)
         result.data.to_csv(self.config.path("processed_data"), index=False,
                            date_format="%Y-%m-%d")
-        result.report.name_mapping_frame().to_csv(
-            self.config.path("exports_dir") / "item_name_mapping.csv", index=False)
         counts = self.repository.load_cleaned_data(result.data)
         self.last_cleaning = result.report
         self.logger.log_action("load_dataset", source=str(path), **counts)

@@ -250,16 +250,6 @@ class BasketRepository:
             raise DatabaseError(f"'{name}' is not in basket {basket_id}.")
         logger.info("Basket %s: %s quantity set to %s", basket_id, name, qty)
 
-    def update_basket_date(self, basket_id: int, new_date: str | date) -> None:
-        """Move a basket to another date (e.g. to correct a data-entry error)."""
-        day = self._iso_date(new_date)
-        with self.db.transaction() as con:
-            changed = con.execute("UPDATE baskets SET purchase_date = ? WHERE basket_id = ?",
-                                  (day, basket_id)).rowcount
-        if changed == 0:
-            raise DatabaseError(f"Basket {basket_id} does not exist.")
-        logger.info("Basket %s moved to %s", basket_id, day)
-
     def remove_item(self, basket_id: int, item_name: str) -> None:
         """Remove one item from a basket."""
         name = self._clean_name(item_name)

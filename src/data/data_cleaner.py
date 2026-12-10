@@ -71,7 +71,7 @@ class CleaningReport:
         ]
 
     def name_mapping_frame(self) -> pd.DataFrame:
-        """Original -> cleaned item names, for export as cleaning evidence."""
+        """Original -> cleaned item names."""
         return (pd.DataFrame(sorted(self.name_mapping.items()),
                              columns=["original_name", "cleaned_name"]))
 

@@ -66,10 +66,10 @@ def test_full_excel_report(loaded, tmp_path: Path) -> None:
     path = ReportExporter(tmp_path).export_full_report(analytics, graph, n=5,
                                                        cleaning=cleaning)
     workbook = load_workbook(path, read_only=True)
-    assert workbook.sheetnames == ["Cleaning", "Overview", "Top items", "Bottom items",
-                                   "Active members", "Member spread", "Monthly", "Weekday",
-                                   "Basket sizes", "Common pairs", "Pairs by lift",
-                                   "Central items"]
+    assert workbook.sheetnames == [
+        "Cleaning", "Name fixes", "Overview", "Top items", "Bottom items", "Active members",
+        "Member spread", "Monthly", "Weekday", "Basket sizes", "Common pairs", "Pairs by lift",
+        "Central items"]
     top = pd.read_excel(path, sheet_name="Top items")
     assert top.loc[0, "item_name"] == "whole milk"
     cleaning_sheet = pd.read_excel(path, sheet_name="Cleaning")

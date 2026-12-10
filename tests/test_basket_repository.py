@@ -170,12 +170,6 @@ def test_update_quantity_of_item_not_in_basket_fails(repo) -> None:
         repo.update_quantity(basket_id, "soda", 1)
 
 
-def test_update_basket_date(repo) -> None:
-    basket_id = basket_id_for(repo, 1001, "2015-01-01")
-    repo.update_basket_date(basket_id, "2015-01-02")
-    assert repo.get_basket(basket_id)["purchase_date"] == "2015-01-02"
-
-
 def test_remove_item(repo) -> None:
     basket_id = basket_id_for(repo, 1001, "2015-01-01")
     repo.remove_item(basket_id, "rolls/buns")

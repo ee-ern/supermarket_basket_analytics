@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -70,12 +69,3 @@ def tmp_config(tmp_path: Path, config_data: dict,
                write_config: Callable[[dict], Path]) -> ConfigManager:
     """A ConfigManager whose paths all point inside a throwaway folder."""
     return ConfigManager(write_config(config_data), project_root=tmp_path)
-
-
-@pytest.fixture
-def memory_db() -> Iterator[sqlite3.Connection]:
-    """An empty in-memory SQLite database with foreign keys enforced."""
-    connection = sqlite3.connect(":memory:")
-    connection.execute("PRAGMA foreign_keys = ON")
-    yield connection
-    connection.close()

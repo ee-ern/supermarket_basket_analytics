@@ -42,13 +42,13 @@ filled automatically from the CSV set in `config.yaml`.
 | Overview | Headline numbers, monthly trend, top items and automatic key findings |
 | Filter & analyse | Member, item text, date range, year, month and basket size (combined with AND); summary, top items in the selection, CSV download |
 | Search records (SQL) | Parameterised SQL search by member, item and date range |
-| Manage baskets | Choose a member and basket; add baskets and items, edit quantities, remove items, change the date, delete (with confirmation) |
+| Manage baskets | Choose a member and basket; add baskets and items, edit quantities, remove items, delete (with confirmation) |
 | Items & members | Most/least purchased items, most active members, purchases per member, common pairs, "also bought" |
 | Trends | Baskets per month and weekday, basket size distribution, busiest days |
 | Recommendations | Co-occurrence graph: top-k recommendations (heap) by lift / confidence / count, strongest pairs, centrality, related items (BFS) |
 | SQL queries | Six example queries with their SQL, or your own query (read-only) |
-| Charts & exports | Six PNG charts, a multi-sheet Excel report, CSV of all records |
-| Load data | Preview and load the configured CSV, or upload another one |
+| Charts & exports | Six PNG charts and a multi-sheet Excel report |
+| Load data | Preview and reload the CSV set in config.yaml; shows the cleaning report and fixed item names |
 
 Every page visit, change, search, filter and download is logged to
 `outputs/logs/activity.log`.

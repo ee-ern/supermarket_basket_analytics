@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,7 +80,7 @@ class Dashboard:
                  self.sql_page),
             Page("Charts & exports", "download", "Save charts, Excel reports and CSV files.",
                  self.exports_page),
-            Page("Load data", "upload_file", "Load the dataset again, or upload another CSV.",
+            Page("Load data", "upload_file", "Reload the dataset from the CSV set in config.yaml.",
                  self.load_page),
         ]
         self.pages = {page.title: page for page in pages}
@@ -172,8 +171,16 @@ class Dashboard:
             ui.bar_chart(a.top_items(), "item_name", "baskets", "Most purchased items")
         if self.app.last_cleaning is not None:
             with st.expander("Cleaning report (last load)", icon=":material/cleaning_services:"):
-                ui.table(pd.DataFrame(self.app.last_cleaning.summary_rows(),
-                                      columns=["step", "value"]))
+                self._cleaning_report(self.app.last_cleaning)
+
+    @staticmethod
+    def _cleaning_report(report) -> None:
+        left, right = st.columns([3, 2])
+        with left:
+            ui.table(pd.DataFrame(report.summary_rows(), columns=["step", "value"]))
+        with right:
+            st.markdown("**Item names fixed**")
+            ui.table(report.name_mapping_frame())
 
     def _key_findings(self) -> list[str]:
         """Plain-language findings, all computed from the current data."""
@@ -311,7 +318,7 @@ class Dashboard:
             else:
                 st.caption("This basket is empty. Add an item below.")
             self._add_item_form(basket_id)
-        with st.expander("Change the date or delete this basket", icon=":material/warning:"):
+        with st.expander("Delete this basket", icon=":material/warning:"):
             self._danger_zone(basket_id)
 
     def _edit_items(self, basket_id: int, items: list[dict]) -> None:
@@ -360,15 +367,8 @@ class Dashboard:
             st.rerun()
 
     def _danger_zone(self, basket_id: int) -> None:
-        c1, c2 = st.columns(2)
-        new_date = c1.date_input("New date", key=f"date_{basket_id}")
-        if c1.button("Change date", key=f"move_{basket_id}"):
-            self.app.repository.update_basket_date(basket_id, new_date)
-            self._done("update_basket_date", f"Basket {basket_id} moved to {new_date}.",
-                       basket_id=basket_id)
-            st.rerun()
-        sure = c2.checkbox("Yes, delete this basket and its items", key=f"sure_{basket_id}")
-        if c2.button("Delete basket", type="primary", icon=":material/delete:",
+        sure = st.checkbox("Yes, delete this basket and its items", key=f"sure_{basket_id}")
+        if st.button("Delete basket", type="primary", icon=":material/delete:",
                      key=f"delete_{basket_id}", disabled=not sure):
             self.app.repository.delete_basket(basket_id)
             st.session_state.pop("basket_choice", None)
@@ -475,7 +475,7 @@ class Dashboard:
             ui.table([dict(row) for row in rows])
 
     def exports_page(self) -> None:
-        charts, report, data = st.columns(3)
+        charts, report = st.columns(2)
         with charts, st.container(border=True):
             st.markdown("**:material/insert_chart: Charts**  \nSix PNG charts for reports.")
             if st.button("Create PNG charts", type="primary"):
@@ -489,10 +489,6 @@ class Dashboard:
                 st.download_button("Download report", path.read_bytes(), file_name=path.name,
                                    icon=":material/download:",
                                    on_click=self._logged("download", file=path.name))
-        with data, st.container(border=True):
-            st.markdown("**:material/description: All records**  \nEvery basket line as CSV.")
-            ui.csv_download(self.app.analytics.lines, "all_basket_lines.csv",
-                            on_click=self._logged("download", file="all_basket_lines.csv"))
         self._chart_gallery()
 
     def _create_charts(self) -> None:
@@ -523,24 +519,15 @@ class Dashboard:
         st.info(f"A CSV needs the columns **{', '.join(columns)}** (set in config.yaml). "
                 "Loading **replaces** all data in the database, including any edits.",
                 icon=":material/info:")
-        upload = st.file_uploader("Upload a CSV (optional)", type="csv")
-        path = self._save_upload(upload) if upload else self.app.config.path("raw_data")
-        st.markdown(f"**Preview of {upload.name if upload else path.name}**")
+        path = self.app.config.path("raw_data")
+        st.markdown(f"**Preview of {path.name}**")
         ui.table(DataLoader(path, columns).load().head(8))
         if st.button("Load this file", type="primary", icon=":material/upload:"):
             with st.spinner("Loading, cleaning and storing..."):
                 result = self.app.load_dataset(path)
             self._done("load_dataset", f"Loaded {result.report.baskets:,} baskets.")
             self._show_flash()
-            ui.table(pd.DataFrame(result.report.summary_rows(), columns=["step", "value"]))
-
-    @staticmethod
-    def _save_upload(upload) -> Path:
-        """Write the uploaded bytes to a temporary file the loader can read."""
-        handle, name = tempfile.mkstemp(suffix=".csv")
-        with os.fdopen(handle, "wb") as file:
-            file.write(upload.getvalue())
-        return Path(name)
+            self._cleaning_report(result.report)
 
 
 def main() -> None:
