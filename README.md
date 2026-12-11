@@ -43,6 +43,14 @@ edits made in the dashboard):
 python src/main.py --reload
 ```
 
+To check the data with SQL, run the six example queries (GROUP BY, JOINs, a
+sub-query in HAVING, nested aggregation). The results are printed and saved to
+`outputs/logs/example_queries.txt`; the dashboard does not start:
+
+```bash
+python src/main.py --queries
+```
+
 ### Dashboard pages
 
 | Page | What it does |

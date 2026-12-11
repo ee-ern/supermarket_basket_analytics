@@ -9,7 +9,7 @@ from src.core.config_manager import ConfigManager
 from src.core.exceptions import DatabaseError, DataValidationError
 from src.data.data_cleaner import DataCleaner
 from src.data.data_loader import DataLoader
-from src.db.basket_repository import BasketRepository
+from src.db.basket_repository import EXAMPLE_QUERIES, BasketRepository
 from src.db.database_manager import DatabaseManager
 from tests.helpers import REQUIRED, make_cleaner
 
@@ -220,3 +220,11 @@ def test_real_dataset_loads_completely() -> None:
     assert repository.summary_counts() == {"members": 3898, "items": 167, "baskets": 14963,
                                            "basket_lines": 38006, "total_quantity": 38765}
     db.close()
+
+
+def test_example_queries_all_run(repo) -> None:
+    results = repo.run_example_queries()
+    assert list(results) == list(EXAMPLE_QUERIES)
+    assert all(not frame.empty for title, frame in results.items() if "only one" not in title)
+    years = results[next(t for t in results if "per year" in t)]
+    assert years.to_dict("records") == [{"year": "2015", "baskets": 6, "units": 15}]

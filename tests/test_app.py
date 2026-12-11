@@ -7,7 +7,7 @@ import pytest
 from src.app import BasketApp
 from src.core.config_manager import ConfigManager
 from src.db.database_manager import DEFAULT_SCHEMA_DIR
-from src.main import main, prepare_database
+from src.main import main, prepare_database, run_queries
 from src.ui import DASHBOARD_PATH
 
 
@@ -113,3 +113,21 @@ def test_prepare_database_loads_only_when_needed(app_config, capsys) -> None:
     assert capsys.readouterr().out == ""
     prepare_database(reload=True, app=BasketApp(app_config))        # forced reload
     assert "Final rows" in capsys.readouterr().out
+
+
+def test_queries_flag_runs_sql_without_dashboard(monkeypatch) -> None:
+    ran, started = [], []
+    monkeypatch.setattr("src.main.prepare_database", lambda reload: None)
+    monkeypatch.setattr("src.main.run_queries", lambda: ran.append(True))
+    monkeypatch.setattr("src.main.subprocess.call", lambda *a, **k: started.append(a))
+    assert main(["--queries"]) == 0
+    assert ran == [True] and started == []
+
+
+def test_run_queries_saves_every_result(app_config, capsys) -> None:
+    app = BasketApp(app_config)
+    app.load_dataset()
+    out = run_queries(app=BasketApp(app_config))
+    text = out.read_text(encoding="utf-8")
+    assert text.count("-----") >= 6 and "whole milk" in text
+    assert "Saved to" in capsys.readouterr().out

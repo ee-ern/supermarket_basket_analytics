@@ -1,6 +1,6 @@
 # SQLite database and repository.
 
-from src.db.basket_repository import BasketRepository
+from src.db.basket_repository import EXAMPLE_QUERIES, BasketRepository
 from src.db.database_manager import DatabaseManager
 
-__all__ = ["BasketRepository", "DatabaseManager"]
+__all__ = ["EXAMPLE_QUERIES", "BasketRepository", "DatabaseManager"]

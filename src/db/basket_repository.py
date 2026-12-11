@@ -24,6 +24,43 @@ _LINES_SELECT = """
 """
 
 
+# backend examples for checking the data: python src/main.py --queries
+EXAMPLE_QUERIES: dict[str, str] = {
+    "Baskets and units per year (GROUP BY on a date part)": """
+        SELECT strftime('%Y', b.purchase_date) AS year,
+               COUNT(DISTINCT b.basket_id)     AS baskets,
+               SUM(bi.quantity)                AS units
+        FROM baskets AS b JOIN basket_items AS bi ON bi.basket_id = b.basket_id
+        GROUP BY year ORDER BY year""",
+    "Top 10 items by baskets (JOIN + GROUP BY + ORDER BY + LIMIT)": """
+        SELECT i.item_name, COUNT(*) AS baskets, SUM(bi.quantity) AS units
+        FROM basket_items AS bi JOIN items AS i ON i.item_id = bi.item_id
+        GROUP BY i.item_id ORDER BY baskets DESC LIMIT 10""",
+    "Members with more baskets than average (sub-query in HAVING)": """
+        SELECT member_id, COUNT(*) AS baskets
+        FROM baskets GROUP BY member_id
+        HAVING COUNT(*) > (SELECT AVG(n) FROM
+                           (SELECT COUNT(*) AS n FROM baskets GROUP BY member_id))
+        ORDER BY baskets DESC, member_id LIMIT 20""",
+    "Average basket size per month (nested aggregation)": """
+        SELECT strftime('%Y-%m', b.purchase_date) AS month,
+               ROUND(AVG(s.items), 2)             AS avg_items_per_basket
+        FROM baskets AS b
+        JOIN (SELECT basket_id, COUNT(*) AS items FROM basket_items GROUP BY basket_id) AS s
+             ON s.basket_id = b.basket_id
+        GROUP BY month ORDER BY month""",
+    "Busiest 10 days (date ranking)": """
+        SELECT purchase_date, COUNT(*) AS baskets
+        FROM baskets GROUP BY purchase_date ORDER BY baskets DESC, purchase_date LIMIT 10""",
+    "Items bought by only one member (rare items)": """
+        SELECT i.item_name, COUNT(DISTINCT b.member_id) AS members
+        FROM basket_items AS bi
+        JOIN items AS i   ON i.item_id = bi.item_id
+        JOIN baskets AS b ON b.basket_id = bi.basket_id
+        GROUP BY i.item_id HAVING members = 1 ORDER BY i.item_name""",
+}
+
+
 class BasketRepository:
     # CRUD, search and summary queries. Values always go in as ? parameters.
 
@@ -250,3 +287,7 @@ class BasketRepository:
             "GROUP BY a.item_id, b.item_id HAVING COUNT(*) >= ? "
             f"ORDER BY baskets DESC, item_a, item_b{limit_sql}",
             (self._positive_int(min_count, "Minimum count"), *limit_params))
+
+    def run_example_queries(self) -> dict[str, pd.DataFrame]:
+        return {title: pd.DataFrame([dict(row) for row in self.db.query(sql)])
+                for title, sql in EXAMPLE_QUERIES.items()}
