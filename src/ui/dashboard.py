@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -522,7 +522,9 @@ class Dashboard:
     @st.dialog("New basket", icon=":material/add_shopping_cart:")
     def _new_basket_dialog(self) -> None:
         member = st.number_input("Member number", min_value=1, step=1, value=1000)
-        day = st.date_input("Date", value=self.app.analytics.available_range()["last_date"])
+        day = st.date_input("Date", value=self.app.analytics.available_range()["last_date"],
+                            min_value=date(2000, 1, 1),
+                            max_value=datetime.now().astimezone().date())
         first_item = st.selectbox("First item (optional)", self.app.graph.items(), index=None,
                                   accept_new_options=True, placeholder="Search or type an item")
         if st.button("Create basket", type="primary", width="stretch"):
