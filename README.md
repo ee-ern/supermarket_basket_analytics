@@ -1,128 +1,176 @@
-# Supermarket Basket Data Management and AI-Ready Analytics System
+# Supermarket Basket Analytics
 
-Coursework project for **WM9QF-15: Programming for Artificial Intelligence**.
+Coursework for **WM9QF-15 Programming for Artificial Intelligence**.
 
-A Python application that loads, validates and cleans supermarket basket data,
-stores it in a normalised SQLite database, and lets you query, filter, edit,
-analyse, chart and export it from a web dashboard. An item co-occurrence graph
-powers "customers who bought this also bought…" recommendations ranked by lift,
-confidence or count.
+This app takes a supermarket's raw purchase records and turns them into something staff can actually use. It cleans the data and stores it in a SQLite database. You then explore it through a web dashboard: filter it, view charts, edit baskets, export reports, and see which items customers tend to buy together.
 
-Nothing is tied to one dataset: column names, date format, file paths and
-ranking sizes come from `config/config.yaml`, and every analysis and chart is
-computed from whatever is currently in the database.
+---
 
-## Setup (macOS, VS Code)
+## What you need
+
+- **Python 3.11 or newer**
+- **SQLite 3.37 or newer.** It comes with Python. To check your version:
+  ```bash
+  python3 -c "import sqlite3; print(sqlite3.sqlite_version)"
+  ```
+
+The steps below are written for macOS. They also work on Linux, and on Windows with small changes, such as activating the environment with `.venv\Scripts\activate`.
+
+---
+
+## Getting started
+
+**1. Get the code**
+
+```bash
+git clone https://github.com/ee-ern/supermarket_basket_analytics.git
+cd supermarket_basket_analytics
+```
+
+**2. Create a virtual environment and install the packages**
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Select `.venv` as the interpreter in VS Code (`Cmd+Shift+P` → `Python: Select Interpreter`).
-SQLite 3.37 or newer is required (check with
-`python -c "import sqlite3; print(sqlite3.sqlite_version)"`).
+If you use VS Code, press `Cmd+Shift+P`, choose **Python: Select Interpreter**, and pick `.venv`.
 
-## Run
+**3. Start the app**
 
 ```bash
 python src/main.py
 ```
 
-The dashboard opens in your browser at http://localhost:8501. Stop it with
-`Ctrl+C` in the terminal.
+Your browser opens the dashboard at http://localhost:8501. To stop the app, press `Ctrl+C` in the terminal.
 
-Loading the CSV is a backend step. On the first start the database is empty,
-so `main.py` cleans the CSV set in `config.yaml` and loads it into SQLite,
-printing the cleaning report. To clean and load it again (this replaces any
-edits made in the dashboard):
+The first time you run it, the database is empty. The app cleans the CSV in `data/raw/`, loads it into SQLite and prints a short cleaning report before the dashboard opens. After that it starts straight away.
+
+---
+
+## Using the dashboard
+
+The dashboard has three pages, listed in the sidebar.
+
+**Dashboard.** This is the main view. Use the filters in the sidebar to narrow the data by member, item, date range, year, month or basket size. Every number, chart and export on the page follows the filters. The tabs cover:
+- **Overview:** headline figures and key findings
+- **Trends:** activity over time
+- **Products:** popular, rare and paired items
+- **Customers:** member activity
+
+The **Export** button downloads an Excel report or the filtered data as CSV.
+
+**Recommendations.** Pick an item to see what customers usually buy with it, ranked by lift, confidence or count. Other tabs show:
+- the strongest item pairs
+- the most connected items
+- related items within one or two steps
+- a network picture of how items link up
+
+**Manage baskets.** Search for baskets by member, item or date. You can open a basket to change quantities, add or remove items, or delete it. You can also create a new basket. The app asks you to confirm before it deletes a basket.
+
+Hover over any chart to find **Download as PNG** and **Show data**.
+
+---
+
+## Your edits are saved
+
+Every change you make in the dashboard is saved straight to the database file, `data/processed/supermarket_baskets.db`. Your edits are still there next time you start the app, and all charts and recommendations update to include them.
+
+To start again from the original CSV, run:
 
 ```bash
 python src/main.py --reload
 ```
 
-### Dashboard pages
+> ⚠️ This replaces the database, so any edits made in the dashboard are lost.
 
-| Page | What it does |
-|------|--------------|
-| Dashboard | Filters in the sidebar (date range, year, month, member, item, basket size) drive everything on the page. Tabs: **Overview** (headline numbers, key findings, monthly trend, top items, basket-size donut, data-quality report), **Trends** (daily line with 7-day average, weekday × month heatmap, weekday bars, year-on-year bars), **Products** (top and bottom items, sales concentration curve, bought-together heatmap, common pairs), **Customers** (visit histogram, visits-vs-variety bubbles, top members, member table). **Export**: Excel report of every analysis and the basket lines as CSV, both following the filters; every chart has its own *Download as PNG* and *Show data* buttons (hover over it) |
-| Recommendations | Co-occurrence graph: top-k recommendations (heap) by lift / confidence / count, strongest pairs, most connected items, related items (BFS) and an item network |
-| Manage baskets | Search baskets by member, item and date; open one to change quantities, remove or add items, get "often bought with this basket" suggestions, create a new basket or delete one (with confirmation) |
+---
 
-Every page visit, change and download is logged to `outputs/logs/activity.log`.
+## Running SQL yourself
 
-## How changes are saved
-
-Every add, update and delete is written to the SQLite file
-`data/processed/supermarket_baskets.db` inside a transaction, so it is kept
-after the program closes. The analytics and the co-occurrence graph reload
-automatically after a change, so every chart, recommendation and export
-includes your edits.
-
-## Test
+Loading and SQL queries are kept out of the dashboard, so staff can't damage the data by accident. To query the database directly, use the `sqlite3` tool in a terminal:
 
 ```bash
-pytest                 # all tests, including the dashboard (run headlessly)
-pytest --cov           # with coverage report
+sqlite3 -cmd ".headers on" -cmd ".mode box" data/processed/supermarket_baskets.db
 ```
 
-Tests use a 16-row sample CSV (`tests/fixtures/sample_baskets.csv`) whose
-expected results are worked out by hand, plus cross-checks against
-independent calculations (SQL vs pandas, the graph vs networkx).
+Then type a query, for example the five most bought items:
 
-## Configuration (`config/config.yaml`)
-
-| Section | Settings |
-|---------|----------|
-| `paths` | dataset, cleaned CSV, database, schema folder, log file |
-| `dataset.columns` | which CSV header holds the member, date and item |
-| `cleaning` | date format; duplicate policy: `aggregate_quantity` (default), `drop` or `keep` |
-| `analytics` | `top_k` (default ranking size), `min_cooccurrence_count` (minimum baskets for a pair) |
-| `logging` | file and console levels, log rotation |
-
-The file is validated at start-up; an invalid value stops the app with a clear
-message. The dashboard's look is set in `.streamlit/config.toml`.
-
-## Architecture
-
-Layered: each layer only calls the layer below it. `src/app.py` creates every
-component once and connects them; the dashboard only talks to that object.
-
-```
-ui            web dashboard: input, validation messages, display
- └── services / algorithms   analytics (pandas), co-occurrence graph, Excel export
-      └── db                 BasketRepository: the only code that writes SQL
-           └── SQLite        members, items, baskets, basket_items (3NF)
-core (config, logging, exceptions) and data (loading, cleaning) support all layers.
+```sql
+SELECT i.item_name, COUNT(*) AS baskets
+FROM basket_items bi JOIN items i ON i.item_id = bi.item_id
+GROUP BY i.item_id ORDER BY baskets DESC LIMIT 5;
 ```
 
-Object-oriented design: one class per responsibility, objects composed through
-their constructors (dependency injection), an exception hierarchy
-(`BasketAppError` → `ConfigError` / `DataValidationError` / `DatabaseError`),
-and polymorphism through the Strategy pattern: `RankingStrategy` is an abstract
-base class with `LiftRanking`, `ConfidenceRanking` and `CountRanking`
-subclasses, so the graph ranks recommendations without knowing which rule it
-was given. Each package's `__init__.py` lists the classes it offers to the
-rest of the system.
+Type `.quit` to leave. If you change data this way, restart the dashboard afterwards so it picks up the changes.
 
-## Project structure
+---
+
+## Running the tests
+
+```bash
+pytest           # runs all tests, including the dashboard (no browser needed)
+pytest --cov     # also shows how much of the code the tests cover
+```
+
+---
+
+## Changing settings
+
+Settings live in `config/config.yaml`, so you can change them without touching the code:
+
+| Setting | What it controls |
+|---------|------------------|
+| `paths` | Where the dataset, database and log file are |
+| `dataset.columns` | Which CSV columns hold the member, date and item |
+| `cleaning` | The date format, and what to do with repeated rows: combine them into a quantity (default), drop them or keep them |
+| `analytics` | How many results rankings show, and the minimum number of shared baskets for a pair to count |
+| `logging` | How much detail goes into the log |
+
+If a setting is invalid, the app stops at start-up and tells you what's wrong. The dashboard's colours and fonts are set in `.streamlit/config.toml`.
+
+Every page visit, edit and download is recorded in `outputs/logs/activity.log`.
+
+---
+
+## How the code is organised
+
+The code is split into layers, and each layer only talks to the one below it:
 
 ```
-├── config/config.yaml           settings
-├── .streamlit/config.toml       dashboard theme
-├── data/raw/                    original dataset (never modified)
-├── data/processed/              cleaned CSV + SQLite database (generated)
+ui          the dashboard: what users see and click
+services    analytics and Excel export
+algorithms  the co-occurrence graph and ranking rules
+db          the only place that runs SQL
+data        loading and cleaning the CSV
+core        settings, logging and error types
+```
+
+`src/app.py` builds all the pieces once and connects them. `src/main.py` is the entry point you run.
+
+```
+├── config/config.yaml        settings
+├── .streamlit/config.toml    dashboard theme
+├── data/raw/                 original dataset (never changed)
+├── data/processed/           cleaned CSV and database (created by the app)
 ├── src/
-│   ├── main.py                  entry point: loads the data if needed, starts the dashboard
-│   ├── app.py                   builds and connects all components
-│   ├── core/                    config_manager, activity_logger, exceptions
-│   ├── data/                    data_loader, data_cleaner
-│   ├── db/                      database_manager, basket_repository, schema/*.sql
-│   ├── algorithms/              cooccurrence_graph, ranking (strategies)
-│   ├── services/                basket_analytics, report_exporter
-│   └── ui/                      dashboard (pages), charts (Altair), web_components
-├── tests/                       one test file per module + fixtures
-└── outputs/logs/               activity log (generated)
+│   ├── main.py               start here
+│   ├── app.py                connects everything
+│   ├── core/                 config, logging, exceptions
+│   ├── data/                 data_loader, data_cleaner
+│   ├── db/                   database_manager, basket_repository, schema/*.sql
+│   ├── algorithms/           cooccurrence_graph, ranking
+│   ├── services/             basket_analytics, report_exporter
+│   └── ui/                   dashboard, charts
+├── tests/                    one test file per module, plus sample data
+└── outputs/logs/             activity log (created by the app)
 ```
+
+---
+
+## Something not working?
+
+- **`ModuleNotFoundError`:** the virtual environment probably isn't active. Run `source .venv/bin/activate` and try again.
+- **The dashboard shows old data after editing the database in sqlite3:** restart the app with `Ctrl+C`, then `python src/main.py`.
+- **You want a clean start:** run `python src/main.py --reload`.
