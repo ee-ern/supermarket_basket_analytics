@@ -128,8 +128,9 @@ def basket_size_donut(distribution: pd.DataFrame) -> alt.Chart:
               for s in distribution["basket_size"]]
     data = (distribution.assign(size=labels).groupby("size", sort=False)
             [["baskets", "share_pct"]].sum().reset_index())
+    data["slice"] = range(len(data))  # same stacking order for the arcs and their labels
     base = alt.Chart(data).encode(
-        theta=alt.Theta("baskets:Q", stack=True),
+        theta=alt.Theta("baskets:Q", stack=True), order=alt.Order("slice:Q"),
         color=alt.Color("size:N", title="Basket size", sort=list(data["size"]),
                         scale=alt.Scale(domain=list(data["size"]), range=PALETTE[:len(data)]),
                         legend=alt.Legend(orient="right")))
