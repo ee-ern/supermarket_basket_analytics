@@ -134,12 +134,15 @@ def basket_size_donut(distribution: pd.DataFrame) -> alt.Chart:
         color=alt.Color("size:N", title="Basket size", sort=list(data["size"]),
                         scale=alt.Scale(domain=list(data["size"]), range=PALETTE[:len(data)]),
                         legend=alt.Legend(orient="right")))
-    arcs = base.mark_arc(innerRadius=62, outerRadius=110, stroke="white", strokeWidth=3,
+    # radii follow the plot size, so the outer labels stay inside a narrow column
+    outer = "min(width, height) / 2 - 30"
+    arcs = base.mark_arc(innerRadius=alt.expr(f"({outer}) * 0.56"), outerRadius=alt.expr(outer),
+                         stroke="white", strokeWidth=3,
                          cornerRadius=4).encode(
         tooltip=["size:N", alt.Tooltip("baskets:Q", format=","),
                  alt.Tooltip("share_pct:Q", title="% of baskets", format=".1f")])
     pct = base.transform_calculate(pct="format(datum.share_pct, '.0f') + '%'").mark_text(
-        radius=132, fontSize=12).encode(text="pct:N", color=alt.value(INK))
+        radius=alt.expr(f"{outer} + 18"), fontSize=12).encode(text="pct:N", color=alt.value(INK))
     total = alt.Chart(pd.DataFrame({"t": [f"{int(data['baskets'].sum()):,}"]})).mark_text(
         fontSize=22, fontWeight=600, color=INK).encode(text="t:N")
     return _style(arcs + pct + total, "Basket sizes (share of baskets)", 290)
